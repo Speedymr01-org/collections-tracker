@@ -1,0 +1,77 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${fabric_loom_version}"
+    id 'maven-publish'
+}
+
+base {
+    archivesName = "${mod_id}-fabric"
+}
+
+version = "${mod_version}+${fabric_minecraft_version}"
+group = mod_group_id
+
+sourceSets.main {
+    java.srcDir '../common/src/main/java'
+    resources.srcDir '../common/src/main/resources'
+}
+
+loom {
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${fabric_minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+}
+
+processResources {
+    def replace = [
+        version      : project.version,
+        mod_id       : project.mod_id,
+        mod_name     : project.mod_name,
+        mod_license  : project.mod_license,
+        mod_authors  : project.mod_authors,
+        mod_description: project.mod_description,
+        minecraft_version: project.fabric_minecraft_version,
+        fabric_minecraft_version: project.fabric_minecraft_version,
+        fabric_loader_version: project.fabric_loader_version
+    ]
+    inputs.properties replace
+    filesMatching('fabric.mod.json') {
+        expand replace
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+    from('../LICENSE') {
+        rename { "${it}_${base.archivesName.get()}" }
+    }
+    from('../CREDITS.md')
+}
+
+publishing {
+    publications {
+        create('mavenJava', MavenPublication) {
+            from components.java
+        }
+    }
+    repositories {
+        maven { url = layout.projectDirectory.dir('repo') }
+    }
+}

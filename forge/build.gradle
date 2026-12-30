@@ -1,0 +1,77 @@
+plugins {
+    id 'java'
+    id 'idea'
+    id 'eclipse'
+    id 'net.minecraftforge.gradle' version '[7.0.17,8)'
+}
+
+version = "${mod_version}+${minecraft_version}"
+group = mod_group_id
+
+base {
+    archivesName = "${mod_id}-forge"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+sourceSets.main {
+    java.srcDir '../common/src/main/java'
+    resources.srcDir '../common/src/main/resources'
+}
+
+minecraft {
+    runs {
+        configureEach {
+            workingDir = layout.projectDirectory.dir('run')
+            systemProperty 'eventbus.api.strictRuntimeChecks', 'true'
+        }
+        register('client')
+        register('server') {
+            args '--nogui'
+        }
+    }
+}
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${minecraft_version}-${forge_version.split('-')[1]}")
+    annotationProcessor "net.minecraftforge:eventbus-validator:${eventbus_version}"
+}
+
+processResources {
+    def replace = [
+        mod_id                : project.mod_id,
+        mod_name              : project.mod_name,
+        mod_version           : project.mod_version,
+        mod_license           : project.mod_license,
+        mod_authors           : project.mod_authors,
+        mod_description       : project.mod_description,
+        forge_spec_version    : project.forge_spec_version,
+        forge_loader_version  : project.forge_loader_version,
+        minecraft_version     : project.minecraft_version,
+        minecraft_version_range: project.minecraft_version_range
+    ]
+    inputs.properties replace
+    filesMatching('META-INF/mods.toml') {
+        expand replace
+        filteringCharset = 'UTF-8'
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+jar {
+    from('../LICENSE') {
+        rename { "${it}_${base.archivesName.get()}" }
+    }
+    from('../CREDITS.md')
+}

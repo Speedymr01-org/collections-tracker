@@ -1,0 +1,28 @@
+modLoader="javafml"
+loaderVersion="${forge_loader_version}"
+license="${mod_license}"
+issueTrackerURL="https://github.com/Speedymr01/collections-tracker/issues"
+clientSideOnly=true
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+displayURL="https://github.com/Speedymr01/collections-tracker"
+logoFile="assets/collectionstracker/icon.png"
+authors="${mod_authors}"
+description='''${mod_description}'''
+
+[[dependencies.${mod_id}]]
+    modId="forge"
+    mandatory=true
+    versionRange="[${forge_spec_version},)"
+    ordering="NONE"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="CLIENT"
