@@ -3,6 +3,7 @@ package dev.speedymr.collectionstracker;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.speedymr.collectionstracker.compat.McCompat;
 import dev.speedymr.collectionstracker.config.TrackerConfig;
+import dev.speedymr.collectionstracker.data.ApiAuthentication;
 import dev.speedymr.collectionstracker.data.CollectionCatalog;
 import dev.speedymr.collectionstracker.data.CollectionCatalog.CollectionDef;
 import dev.speedymr.collectionstracker.data.SkyBlockApiClient;
@@ -240,7 +241,7 @@ public final class CollectionTrackerClient {
             return;
         }
 
-        if (config.apiKey.isBlank()) {
+        if (config.apiKey.isBlank() && ApiAuthentication.getToken() == null) {
             if (!profiles.isEmpty() || activeProfile != null) {
                 clearProfileState();
             }
@@ -270,6 +271,7 @@ public final class CollectionTrackerClient {
         if (minecraft.gameDirectory != null) {
             configPath = minecraft.gameDirectory.toPath().resolve("config").resolve("collectionstracker.json");
             config = TrackerConfig.load(configPath);
+            ApiAuthentication.init();
         }
         if (catalog.isEmpty()) {
             catalog = bundledCatalog;
@@ -554,7 +556,7 @@ public final class CollectionTrackerClient {
                 applyProfileFailure(result.error(), done);
                 return;
             }
-            if (config.demoMode || config.apiKey.isBlank()) {
+            if (config.demoMode || (config.apiKey.isBlank() && ApiAuthentication.getToken() == null)) {
                 return;
             }
             SkyBlockProfiles fetched = result.value();
@@ -585,9 +587,9 @@ public final class CollectionTrackerClient {
             apiStatus = "Demo mode - simulated data";
             return;
         }
-        if (config.apiKey.isBlank()) {
+        if (config.apiKey.isBlank() && ApiAuthentication.getToken() == null) {
             status = Status.NEEDS_KEY;
-            apiStatus = "Add a Hypixel API key in Data & API.";
+            apiStatus = "Authenticating via Mojang... (or add an API key)";
             return;
         }
         if (profileLoading) {

@@ -18,7 +18,8 @@ import java.util.concurrent.CompletableFuture;
 public final class SkyBlockApiClient {
     public static final String CATALOG_URL = "https://api.hypixel.net/v2/resources/skyblock/collections";
     public static final String PROFILES_URL = "https://api.hypixel.net/v2/skyblock/profiles?uuid=";
-    private static final String USER_AGENT = "CollectionsTracker/1.0.0 (+https://github.com/Speedymr01/collections-tracker)";
+    private static final String PROXY_BASE = "https://hysky.de/api/hypixel/v2/";
+    private static final String USER_AGENT = "CollectionsTracker/1.0.0 (+https://github.com/Speedymr01-org/collections-tracker)";
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -86,19 +87,29 @@ public final class SkyBlockApiClient {
         if (playerId == null) {
             return CompletableFuture.completedFuture(Result.failure("Player UUID is not available yet."));
         }
-        if (apiKey == null || apiKey.isBlank()) {
-            return CompletableFuture.completedFuture(Result.failure("Add a Hypixel API key to fetch profile data."));
-        }
+        String token = ApiAuthentication.getToken();
         HttpRequest request;
         try {
             String encoded = URLEncoder.encode(playerId.toString().replace("-", ""), StandardCharsets.UTF_8);
-            request = HttpRequest.newBuilder(URI.create(PROFILES_URL + encoded))
-                    .timeout(Duration.ofSeconds(20))
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", "application/json")
-                    .header("API-Key", apiKey.trim())
-                    .GET()
-                    .build();
+            if (token != null) {
+                request = HttpRequest.newBuilder(URI.create(PROXY_BASE + "skyblock/profiles?uuid=" + encoded))
+                        .timeout(Duration.ofSeconds(20))
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept", "application/json")
+                        .header("Hysky-Authorization", "Bearer " + token)
+                        .GET()
+                        .build();
+            } else if (apiKey != null && !apiKey.isBlank()) {
+                request = HttpRequest.newBuilder(URI.create(PROFILES_URL + encoded))
+                        .timeout(Duration.ofSeconds(20))
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept", "application/json")
+                        .header("API-Key", apiKey.trim())
+                        .GET()
+                        .build();
+            } else {
+                return CompletableFuture.completedFuture(Result.failure("Authenticating via Mojang proxy... (or add an API key)"));
+            }
         } catch (Exception exception) {
             return CompletableFuture.completedFuture(Result.failure("Could not build profile request: " + exception.getMessage()));
         }
