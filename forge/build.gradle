@@ -5,17 +5,25 @@ plugins {
     id 'net.minecraftforge.gradle' version '[7.0.17,8)'
 }
 
-version = "${mod_version}+${minecraft_version}"
+def mcVersion = rootProject.ext.mcVersion
+def mcTarget = rootProject.ext.mcTarget
+
+version = "${mod_version}+${mcVersion}"
 group = mod_group_id
 
 base {
     archivesName = "${mod_id}-forge"
 }
 
+// Keep one build directory per Minecraft target so switching -Pmc_version never
+// leaves stale classes behind on OneDrive.
+layout.buildDirectory = layout.projectDirectory.dir("build/${mcVersion}")
+
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 sourceSets.main {
     java.srcDir '../common/src/main/java'
+    java.srcDir "../versions/${mcVersion}/java"
     resources.srcDir '../common/src/main/resources'
 }
 
@@ -40,22 +48,22 @@ repositories {
 }
 
 dependencies {
-    implementation minecraft.dependency("net.minecraftforge:forge:${minecraft_version}-${forge_version.split('-')[1]}")
-    annotationProcessor "net.minecraftforge:eventbus-validator:${eventbus_version}"
+    implementation minecraft.dependency("net.minecraftforge:forge:${mcTarget.forgeVersion}")
+    annotationProcessor "net.minecraftforge:eventbus-validator:${mcTarget.eventbusVersion}"
 }
 
 processResources {
     def replace = [
-        mod_id                : project.mod_id,
-        mod_name              : project.mod_name,
-        mod_version           : project.mod_version,
-        mod_license           : project.mod_license,
-        mod_authors           : project.mod_authors,
-        mod_description       : project.mod_description,
-        forge_spec_version    : project.forge_spec_version,
-        forge_loader_version  : project.forge_loader_version,
-        minecraft_version     : project.minecraft_version,
-        minecraft_version_range: project.minecraft_version_range
+        mod_id                 : project.mod_id,
+        mod_name               : project.mod_name,
+        mod_version            : project.mod_version,
+        mod_license            : project.mod_license,
+        mod_authors            : project.mod_authors,
+        mod_description        : project.mod_description,
+        forge_spec_version     : mcTarget.forgeSpecVersion,
+        forge_loader_version   : "[${mcTarget.forgeSpecVersion},)",
+        minecraft_version      : mcVersion,
+        minecraft_version_range: mcTarget.forgeMinecraftRange
     ]
     inputs.properties replace
     filesMatching('META-INF/mods.toml') {

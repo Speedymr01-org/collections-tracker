@@ -3,6 +3,7 @@ package dev.speedymr.collectionstracker.ui;
 import dev.speedymr.collectionstracker.CollectionTrackerClient;
 import dev.speedymr.collectionstracker.CollectionTrackerClient.Status;
 import dev.speedymr.collectionstracker.CollectionsTracker;
+import dev.speedymr.collectionstracker.compat.McCompat;
 import dev.speedymr.collectionstracker.config.TrackerConfig;
 import dev.speedymr.collectionstracker.data.CollectionCatalog.CollectionDef;
 import dev.speedymr.collectionstracker.data.CollectionCatalog.Tier;
@@ -62,7 +63,7 @@ public final class HudRenderer {
     public static void extract(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         try {
             Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft == null || minecraft.options == null || minecraft.options.hideGui) {
+            if (minecraft == null || minecraft.options == null || McCompat.isHudHidden(minecraft)) {
                 return;
             }
             CollectionTrackerClient client = CollectionTrackerClient.get();
@@ -70,7 +71,7 @@ public final class HudRenderer {
             if (!config.hudEnabled) {
                 return;
             }
-            if (!config.persistentHud && minecraft.screen != null) {
+            if (!config.persistentHud && McCompat.screen(minecraft) != null) {
                 return;
             }
             if (config.onlySkyBlock && !config.demoMode && !client.onSkyBlock()) {

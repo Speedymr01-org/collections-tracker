@@ -1,0 +1,266 @@
+name: Auto-Triage Issues
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue number to triage"
+        required: true
+        type: string
+
+permissions:
+  issues: write
+  contents: read
+  actions: write
+
+env:
+  OLLAMA_MODEL: qwen3:8b
+  OLLAMA_HOST: 127.0.0.1:11434
+  OLLAMA_CHAT_URL: http://127.0.0.1:11434/api/chat
+  OLLAMA_CACHE_KEY: ollama-qwen3-8b-v1
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Install Ollama
+        id: ollama_install
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama --version
+
+      - name: Start Ollama server
+        id: ollama_serve
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          sudo systemctl stop ollama > /dev/null 2>&1 || true
+          sudo systemctl disable ollama > /dev/null 2>&1 || true
+          pkill -f "ollama serve" > /dev/null 2>&1 || true
+          sleep 1
+          export OLLAMA_MODELS="${HOME}/.ollama/models"
+          nohup ollama serve > /tmp/ollama-serve.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS "http://${OLLAMA_HOST}/api/version" > /dev/null 2>&1; then
+              echo "Ollama is up: $(curl -fsS "http://${OLLAMA_HOST}/api/version")"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Ollama server did not become ready"
+          cat /tmp/ollama-serve.log || true
+          exit 1
+
+      - name: Restore model weights
+        id: model_cache
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ${{ env.OLLAMA_CACHE_KEY }}
+
+      - name: Pull model
+        id: ollama_pull
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          if ollama show "${OLLAMA_MODEL}" > /dev/null 2>&1; then
+            echo "Model ${OLLAMA_MODEL} restored from cache"
+            ollama list
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            echo "Pulling ${OLLAMA_MODEL} (attempt ${attempt}/3)"
+            if ollama pull "${OLLAMA_MODEL}"; then
+              ollama list
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::Could not pull ${OLLAMA_MODEL} - triage will fall back to keyword matching"
+          exit 1
+
+      - name: Triage Issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let issue = context.payload.issue;
+            let issueNumber = issue ? issue.number : undefined;
+            if (!issue) {
+              const requested = Number(
+                (context.payload.inputs && context.payload.inputs.issue_number) ||
+                core.getInput('issue_number')
+              );
+              if (!requested) throw new Error('No issue payload and no issue_number input provided');
+              issueNumber = requested;
+              const fetched = await github.rest.issues.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber
+              });
+              issue = fetched.data;
+            }
+
+            const labels = issue.labels.map(l => l.name);
+            const isVersionUpdate = labels.includes('Version Update');
+
+            const title = issue.title;
+            const body = issue.body || '';
+
+            const userPriorityMatch = body.match(/### priority\n\n(.+)/i);
+            const userEffortMatch = body.match(/### effort\n\n(.+)/i);
+            const userPriority = userPriorityMatch ? userPriorityMatch[1].trim() : null;
+            const userEffort = userEffortMatch ? userEffortMatch[1].trim() : null;
+
+            const reasonMatch = body.match(/### reason for update\n\n(.+)/i);
+            const reason = reasonMatch ? reasonMatch[1].trim() : '';
+
+            const loaderMatch = body.match(/### loader.s. needed\n\n(.+)/i);
+            const loader = loaderMatch ? loaderMatch[1].trim() : '';
+
+            const prompt = `You are a triage bot for a Minecraft mod (Collections Tracker for Hypixel SkyBlock). Analyze this issue and return ONLY a JSON object with these fields: priority (Urgent/High/Medium/Low), effort (High/Medium/Low, only for bugs/features), typeLabel (bug/enhancement/question/null, only if not already labeled), explanation (brief 1-2 sentence explanation). Issue title: ${title}. Issue body: ${body}. ${isVersionUpdate ? 'Reason for update: ' + reason + '. Loader: ' + loader : ''} ${userPriority ? 'User suggested priority: ' + userPriority + '.' : ''} ${userEffort ? 'User suggested effort: ' + userEffort + '.' : ''} Is version update: ${isVersionUpdate}. Rules: Urgent for crashes/data loss. High for overlay completely broken/collection data wrong/no workaround. Medium for standard bugs or useful features. Low for cosmetic/minor/nice-to-have. Return ONLY valid JSON.`;
+
+            const ollamaModel = process.env.OLLAMA_MODEL || 'qwen3:8b';
+            const ollamaUrl = process.env.OLLAMA_CHAT_URL || 'http://127.0.0.1:11434/api/chat';
+
+            let priority = 'Medium';
+            let effort = 'Low';
+            let typeLabel = null;
+            let usedAI = false;
+
+            for (let attempt = 1; attempt <= 2; attempt++) {
+              try {
+                console.log('AI attempt ' + attempt + '/2');
+                const response = await fetch(ollamaUrl, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    model: ollamaModel,
+                    messages: [{ role: 'user', content: prompt }],
+                    format: 'json',
+                    think: false,
+                    stream: true
+                  })
+                });
+
+                if (!response.ok) {
+                  const errText = await response.text();
+                  throw new Error('API returned ' + response.status + ': ' + errText.slice(0, 300));
+                }
+
+                const rawStream = await response.text();
+                let content = '';
+                for (const line of rawStream.split('\n')) {
+                  if (!line.trim()) continue;
+                  let chunk;
+                  try { chunk = JSON.parse(line); } catch (e) { continue; }
+                  if (chunk.error) throw new Error('Ollama error: ' + chunk.error);
+                  if (chunk.message && chunk.message.content) content += chunk.message.content;
+                }
+                console.log('AI raw response: ' + content);
+
+                let jsonStr = content;
+                if (content.includes('```')) {
+                  const match = content.match(/```(?:json)?\s*([\s\S]*?)```/);
+                  if (match) jsonStr = match[1];
+                }
+
+                const result = JSON.parse(jsonStr.trim());
+                if (['Urgent', 'High', 'Medium', 'Low'].includes(result.priority)) priority = result.priority;
+                if (['High', 'Medium', 'Low'].includes(result.effort)) effort = result.effort;
+                if (['bug', 'enhancement', 'question', null].includes(result.typeLabel)) typeLabel = result.typeLabel;
+
+                usedAI = true;
+                console.log('AI triage: priority=' + priority + ', effort=' + effort + ', type=' + typeLabel);
+
+                if (result.explanation) {
+                  await github.rest.issues.createComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: issueNumber,
+                    body: '**AI Triage:** ' + result.explanation
+                  });
+                }
+                break;
+              } catch (error) {
+                console.log('AI attempt ' + attempt + ' failed: ' + error.message);
+                if (attempt < 2) await new Promise(r => setTimeout(r, 1000));
+              }
+            }
+
+            if (!usedAI) {
+              console.log('AI failed, falling back to keyword matching');
+              const contentLower = (title + ' ' + body).toLowerCase();
+
+              if (isVersionUpdate) {
+                const reasonLower = reason.toLowerCase();
+                if (reasonLower.includes('crash') || reasonLower.includes('security') || reasonLower.includes('critical')) {
+                  priority = 'Urgent';
+                } else if (reasonLower.includes('hypixel moved') || reasonLower.includes('required') || reasonLower.includes('production')) {
+                  priority = 'High';
+                } else if (reasonLower.includes('want') || reasonLower.includes('like')) {
+                  priority = 'Medium';
+                } else {
+                  priority = 'Low';
+                }
+              } else {
+                if (contentLower.includes('crash') || contentLower.includes('data loss')) {
+                  priority = 'Urgent';
+                } else if (contentLower.includes('broken') || contentLower.includes('wrong data') || contentLower.includes('no workaround')) {
+                  priority = 'High';
+                } else if (contentLower.includes('cosmetic') || contentLower.includes('minor') || contentLower.includes('nice to have')) {
+                  priority = 'Low';
+                }
+
+                if (contentLower.includes('feature') || contentLower.includes('new') || contentLower.includes('add')) {
+                  effort = 'High';
+                } else if (contentLower.includes('fix') || contentLower.includes('update') || contentLower.includes('change')) {
+                  effort = 'Medium';
+                }
+
+                if (!labels.includes('bug') && !labels.includes('enhancement') && !labels.includes('question')) {
+                  if (contentLower.includes('crash') || contentLower.includes('broken') || contentLower.includes('error')) {
+                    typeLabel = 'bug';
+                  } else if (contentLower.includes('feature') || contentLower.includes('add') || contentLower.includes('enhancement')) {
+                    typeLabel = 'enhancement';
+                  } else if (contentLower.includes('question') || contentLower.includes('how') || contentLower.includes('help')) {
+                    typeLabel = 'question';
+                  }
+                }
+              }
+
+              console.log('Keyword fallback: priority=' + priority + ', effort=' + effort + ', type=' + typeLabel);
+              core.warning('AI triage unavailable - used keyword fallback.');
+            }
+
+            if (typeLabel && !isVersionUpdate) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                labels: [typeLabel]
+              });
+            }
+
+            const PRIORITY_FIELD_ID = 46329093;
+            const EFFORT_FIELD_ID = 46329096;
+
+            try {
+              const fieldValues = [{ field_id: PRIORITY_FIELD_ID, value: priority }];
+              if (!isVersionUpdate) fieldValues.push({ field_id: EFFORT_FIELD_ID, value: effort });
+
+              await github.request('POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values', {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                issue_field_values: fieldValues
+              });
+              console.log('Set priority=' + priority + (!isVersionUpdate ? ' effort=' + effort : ''));
+            } catch (error) {
+              console.log('Could not set issue fields: ' + error.message);
+            }

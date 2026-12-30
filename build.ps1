@@ -1,27 +1,34 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Builds the Collections Tracker mod for Fabric and Forge and reports the jar paths.
+    Builds the Collections Tracker mod for Fabric and Forge on Minecraft 26.2 and 26.3.
 
 .DESCRIPTION
     Requires JDK 25. The script looks for it in JAVA_HOME, the Adoptium install
-    directory, the local jdk25 folder (next to this repo or under mc-plugins),
-    and Program Files. Progress and the produced jar paths are printed at the end.
+    directory, a local jdk25 folder (next to this repo or under mc-plugins),
+    and Program Files. Each loader/Minecraft version combination is built
+    separately and copied into dist/.
 
 .PARAMETER Target
     all (default), fabric or forge.
 
+.PARAMETER McVersion
+    all (default), 26.2 or 26.3.
+
 .PARAMETER Clean
-    Run the Gradle clean task before building.
+    Stop Gradle daemons and remove build outputs and dist/ before building.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\build.ps1
-    powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target fabric -Clean
+    powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target fabric -McVersion 26.3
+    powershell -ExecutionPolicy Bypass -File .\build.ps1 -Clean
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('all', 'fabric', 'forge')]
     [string]$Target = 'all',
+    [ValidateSet('all', '26.2', '26.3')]
+    [string]$McVersion = 'all',
     [switch]$Clean
 )
 
@@ -76,21 +83,6 @@ function Find-Jdk25 {
     return $null
 }
 
-Write-Step "Collections Tracker build"
-$javaHome = Find-Jdk25
-if (-not $javaHome) {
-    throw "JDK 25 was not found. Set JAVA_HOME to a JDK 25 installation or install one from https://adoptium.net/."
-}
-$env:JAVA_HOME = $javaHome
-$env:Path = (Join-Path $javaHome 'bin') + ';' + $env:Path
-Write-Host "Java 25: $javaHome"
-Write-Host "Project: $root"
-
-$gradlew = Join-Path $root 'gradlew.bat'
-if (-not (Test-Path -LiteralPath $gradlew)) {
-    throw "Gradle wrapper not found at $gradlew"
-}
-
 function Remove-BuildDirectory {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return }
@@ -107,6 +99,21 @@ function Remove-BuildDirectory {
     }
 }
 
+Write-Step "Collections Tracker build"
+$javaHome = Find-Jdk25
+if (-not $javaHome) {
+    throw "JDK 25 was not found. Set JAVA_HOME to a JDK 25 installation or install one from https://adoptium.net/."
+}
+$env:JAVA_HOME = $javaHome
+$env:Path = (Join-Path $javaHome 'bin') + ';' + $env:Path
+Write-Host "Java 25: $javaHome"
+Write-Host "Project: $root"
+
+$gradlew = Join-Path $root 'gradlew.bat'
+if (-not (Test-Path -LiteralPath $gradlew)) {
+    throw "Gradle wrapper not found at $gradlew"
+}
+
 if ($Clean) {
     Write-Step "Cleaning previous build outputs"
     # On Windows/OneDrive the Gradle daemon and antivirus scanners can hold file
@@ -119,7 +126,7 @@ if ($Clean) {
         # --stop is best effort.
     }
     Start-Sleep -Milliseconds 500
-    foreach ($relative in @('build', 'common\build', 'fabric\build', 'forge\build')) {
+    foreach ($relative in @('build', 'common\build', 'fabric\build', 'forge\build', 'dist')) {
         $dir = Join-Path $root $relative
         Remove-BuildDirectory -Path $dir
         if (Test-Path -LiteralPath $dir) {
@@ -134,37 +141,49 @@ $loaders = switch ($Target) {
     'fabric' { @('fabric') }
     'forge' { @('forge') }
 }
+$versions = switch ($McVersion) {
+    'all' { @('26.2', '26.3') }
+    default { @($McVersion) }
+}
+
+$dist = Join-Path $root 'dist'
+New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
 $results = New-Object System.Collections.Generic.List[object]
-foreach ($loader in $loaders) {
-    Write-Step "Building $loader (Gradle task :${loader}:build)"
-    & $gradlew ":${loader}:build" --console=plain --no-watch-fs
-    if ($LASTEXITCODE -ne 0) {
-        throw "Gradle build failed for $loader with exit code $LASTEXITCODE."
+foreach ($version in $versions) {
+    foreach ($loader in $loaders) {
+        Write-Step "Building $loader for Minecraft $version (Gradle task :${loader}:build -Pmc_version=$version)"
+        & $gradlew ":${loader}:build" "-Pmc_version=${version}" --console=plain --no-watch-fs
+        if ($LASTEXITCODE -ne 0) {
+            throw "Gradle build failed for $loader on Minecraft $version with exit code $LASTEXITCODE."
+        }
+        $libs = Join-Path $root "$loader\build\$version\libs"
+        if (-not (Test-Path -LiteralPath $libs)) {
+            throw "Expected jar output folder was not created: $libs"
+        }
+        $jar = Get-ChildItem -LiteralPath $libs -Filter '*.jar' -File |
+            Where-Object { $_.Name -notmatch '(sources|javadoc)' } |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+        if (-not $jar) {
+            throw "No jar was produced for $loader on Minecraft $version in $libs"
+        }
+        $destination = Join-Path $dist $jar.Name
+        Copy-Item -LiteralPath $jar.FullName -Destination $destination -Force
+        $results.Add([pscustomobject]@{
+            Loader    = $loader
+            Minecraft = $version
+            Path      = $destination
+            SizeKB    = [math]::Round($jar.Length / 1KB, 1)
+        })
+        Write-Host "Built $loader $version jar: $destination ($([math]::Round($jar.Length / 1KB, 1)) KB)" -ForegroundColor Green
     }
-    $libs = Join-Path $root "$loader\build\libs"
-    if (-not (Test-Path -LiteralPath $libs)) {
-        throw "Expected jar output folder was not created: $libs"
-    }
-    $jar = Get-ChildItem -LiteralPath $libs -Filter '*.jar' -File |
-        Where-Object { $_.Name -notmatch '(sources|javadoc)' } |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
-    if (-not $jar) {
-        throw "No jar was produced for $loader in $libs"
-    }
-    $results.Add([pscustomobject]@{
-        Loader = $loader
-        Path   = $jar.FullName
-        SizeKB = [math]::Round($jar.Length / 1KB, 1)
-    })
-    Write-Host "Built $loader jar: $($jar.FullName) ($([math]::Round($jar.Length / 1KB, 1)) KB)" -ForegroundColor Green
 }
 
 Write-Host ""
-Write-Host "Build complete. Output jars:" -ForegroundColor Green
+Write-Host "Build complete. Output jars in dist/:" -ForegroundColor Green
 foreach ($result in $results) {
-    Write-Host ("  {0,-6} {1} ({2} KB)" -f $result.Loader, $result.Path, $result.SizeKB)
+    Write-Host ("  {0,-6} MC {1,-5} {2} ({3} KB)" -f $result.Loader, $result.Minecraft, $result.Path, $result.SizeKB)
 }
 Write-Host ""
-Write-Host "Install the jar for your loader into your Minecraft mods folder."
+Write-Host "Install the jar matching your loader and Minecraft version into your Minecraft mods folder."

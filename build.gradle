@@ -1,0 +1,29 @@
+// Select the Minecraft target with -Pmc_version=26.2 or -Pmc_version=26.3.
+// Each target produces its own Fabric and Forge jars because the Minecraft API
+// differs between 26.2 and 26.3 (screen access, HUD hiding, input constants).
+ext.supportedMcVersions = ['26.2', '26.3']
+
+ext.mcTargets = [
+        '26.2': [
+                fabricApi            : '0.161.2+26.2',
+                fabricMinecraftRange : '26.2.x',
+                forgeVersion         : '26.2-65.1.11',
+                forgeSpecVersion     : '65',
+                forgeMinecraftRange  : '[26.2,26.3)',
+                eventbusVersion      : '7.0.5'
+        ],
+        '26.3': [
+                fabricApi            : '0.170.0+26.3',
+                fabricMinecraftRange : '26.3.x',
+                forgeVersion         : '26.3-66.1.14',
+                forgeSpecVersion     : '66',
+                forgeMinecraftRange  : '[26.3,26.4)',
+                eventbusVersion      : '7.0.6'
+        ]
+]
+
+ext.mcVersion = (findProperty('mc_version') ?: '26.2').toString()
+if (!ext.supportedMcVersions.contains(ext.mcVersion)) {
+    throw new GradleException("Unsupported mc_version '${ext.mcVersion}'. Supported versions: ${ext.supportedMcVersions.join(', ')}")
+}
+ext.mcTarget = ext.mcTargets[ext.mcVersion]

@@ -1,6 +1,7 @@
 package dev.speedymr.collectionstracker;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.speedymr.collectionstracker.compat.McCompat;
 import dev.speedymr.collectionstracker.config.TrackerConfig;
 import dev.speedymr.collectionstracker.data.CollectionCatalog;
 import dev.speedymr.collectionstracker.data.CollectionCatalog.CollectionDef;
@@ -13,7 +14,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
-import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
 import java.util.Collections;
@@ -44,8 +44,8 @@ public final class CollectionTrackerClient {
 
     public static final KeyMapping OPEN_KEY = new KeyMapping(
             "key.collectionstracker.open",
-            InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_BACKSPACE,
+            McCompat.keyboardType(),
+            InputConstants.KEY_BACKSPACE,
             KeyMapping.Category.MISC
     );
 
@@ -222,8 +222,8 @@ public final class CollectionTrackerClient {
         processPending();
         long now = System.currentTimeMillis();
 
-        if (minecraft.screen == null && OPEN_KEY.consumeClick()) {
-            minecraft.setScreen(new TrackerScreen());
+        if (McCompat.screen(minecraft) == null && OPEN_KEY.consumeClick()) {
+            McCompat.setScreen(minecraft, new TrackerScreen());
         }
 
         updatePlayerContext(minecraft);

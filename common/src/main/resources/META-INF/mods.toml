@@ -6,7 +6,7 @@ clientSideOnly=true
 
 [[mods]]
 modId="${mod_id}"
-version="${mod_version}"
+version="${mod_version}+${minecraft_version}"
 displayName="${mod_name}"
 displayURL="https://github.com/Speedymr01/collections-tracker"
 logoFile="assets/collectionstracker/icon.png"

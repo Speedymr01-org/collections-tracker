@@ -1,5 +1,6 @@
 package dev.speedymr.collectionstracker.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.speedymr.collectionstracker.CollectionTrackerClient;
 import dev.speedymr.collectionstracker.CollectionTrackerClient.Status;
 import dev.speedymr.collectionstracker.config.TrackerConfig;
@@ -19,7 +20,6 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.joml.Matrix3x2fStack;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -652,7 +652,7 @@ public final class TrackerScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (apiKeyBox != null && apiKeyBox.isFocused()
-                && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+                && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)) {
             applyApiKey();
             apiKeyBox.setFocused(false);
             return true;
@@ -660,7 +660,7 @@ public final class TrackerScreen extends Screen {
         if (super.keyPressed(event)) {
             return true;
         }
-        if (event.key() == GLFW.GLFW_KEY_BACKSPACE) {
+        if (event.key() == InputConstants.KEY_BACKSPACE) {
             onClose();
             return true;
         }

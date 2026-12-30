@@ -3,15 +3,23 @@ plugins {
     id 'maven-publish'
 }
 
+def mcVersion = rootProject.ext.mcVersion
+def mcTarget = rootProject.ext.mcTarget
+
 base {
     archivesName = "${mod_id}-fabric"
 }
 
-version = "${mod_version}+${fabric_minecraft_version}"
+version = "${mod_version}+${mcVersion}"
 group = mod_group_id
+
+// Keep one build directory per Minecraft target so switching -Pmc_version never
+// leaves stale classes behind on OneDrive.
+layout.buildDirectory = layout.projectDirectory.dir("build/${mcVersion}")
 
 sourceSets.main {
     java.srcDir '../common/src/main/java'
+    java.srcDir "../versions/${mcVersion}/java"
     resources.srcDir '../common/src/main/resources'
 }
 
@@ -24,22 +32,22 @@ loom {
 }
 
 dependencies {
-    minecraft "com.mojang:minecraft:${fabric_minecraft_version}"
+    minecraft "com.mojang:minecraft:${mcVersion}"
     implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
-    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${mcTarget.fabricApi}"
 }
 
 processResources {
     def replace = [
-        version      : project.version,
-        mod_id       : project.mod_id,
-        mod_name     : project.mod_name,
-        mod_license  : project.mod_license,
-        mod_authors  : project.mod_authors,
-        mod_description: project.mod_description,
-        minecraft_version: project.fabric_minecraft_version,
-        fabric_minecraft_version: project.fabric_minecraft_version,
-        fabric_loader_version: project.fabric_loader_version
+        version                 : project.version,
+        mod_id                  : project.mod_id,
+        mod_name                : project.mod_name,
+        mod_license             : project.mod_license,
+        mod_authors             : project.mod_authors,
+        mod_description         : project.mod_description,
+        minecraft_version_range : mcTarget.fabricMinecraftRange,
+        fabric_minecraft_version: mcVersion,
+        fabric_loader_version   : project.fabric_loader_version
     ]
     inputs.properties replace
     filesMatching('fabric.mod.json') {

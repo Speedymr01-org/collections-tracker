@@ -1,6 +1,6 @@
 # Collections Tracker
 
-A Hypixel SkyBlock **Collections Tracker** mod for **Minecraft 26.1.2** on both **Fabric** and **Forge** (NeoForge-free, Forge 26.1.2-64.1.9).
+A Hypixel SkyBlock **Collections Tracker** mod for **Minecraft 26.2 and 26.3** on both **Fabric** and **Forge** (NeoForge-free). Each Minecraft version has its own Fabric and Forge jar because the client API changed between 26.2 and 26.3.
 
 Press **Backspace** to open the in-game overlay: browse every SkyBlock collection, pick what to track, and tune a persistent HUD that shows your progress to the next tier, ETA, collection rate, SkyBlock XP per minute, the next tier's unlocks, and a live sparkline.
 
@@ -18,11 +18,13 @@ Press **Backspace** to open the in-game overlay: browse every SkyBlock collectio
 
 ## Installation
 
-1. Install **Fabric Loader 0.20.1+** for Minecraft 26.1.2 and **Fabric API 0.155.5+26.1.2**, or **Minecraft Forge 26.1.2-64.1.9**.
-2. Drop the matching jar from `fabric/build/libs/` or `forge/build/libs/` into your `mods/` folder.
+1. Install the loader matching your Minecraft version:
+   - **26.2**: Fabric Loader 0.20.1+ with Fabric API `0.161.2+26.2`, or Forge `26.2-65.1.11`.
+   - **26.3**: Fabric Loader 0.20.1+ with Fabric API `0.170.0+26.3`, or Forge `26.3-66.1.14`.
+2. Drop the matching jar from `dist/` (for example `collectionstracker-fabric-1.0.0+26.3.jar` or `collectionstracker-forge-1.0.0+26.2.jar`) into your `mods/` folder.
 3. Launch the game, press **Backspace**, open **Data & API**, paste a Hypixel API key from <https://developer.hypixel.net/> (or enable Demo mode), and press **Save & Sync**.
 
-> The key is stored only in your local config file and is sent only to `api.hypixel.net`. You can also use the Hypixel API from inside SkyBlock; the HUD shows a setup card outside supported data states.
+> Hypixel no longer lets you create or view API keys in-game; keys must be created on <https://developer.hypixel.net/>. The key is stored only in your local config file and is sent only to `api.hypixel.net`.
 
 ## Building
 
@@ -32,30 +34,33 @@ Requires **JDK 25**. From the repository root:
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The script locates JDK 25 (via `JAVA_HOME`, the Adoptium install directory, a local `jdk25` folder, or Program Files), prints progress, builds both loaders, and lists the output jar paths. Options:
+The script locates JDK 25 (via `JAVA_HOME`, the Adoptium install directory, a local `jdk25` folder, or Program Files), builds Fabric and Forge for both Minecraft 26.2 and 26.3, copies the six jars into `dist/`, and lists their output paths. Options:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target fabric   # only Fabric
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target forge -Clean
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target fabric               # only Fabric
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -McVersion 26.3              # only 26.3
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target forge -Clean         # clean build of Forge
 ```
 
-Gradle can also be used directly:
+Gradle can also be used directly with `-Pmc_version=26.2` or `-Pmc_version=26.3`:
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-25.0.5.8-hotspot'
-.\gradlew.bat :fabric:build :forge:build
+.\gradlew.bat :fabric:build :forge:build -Pmc_version=26.2
+.\gradlew.bat :fabric:build :forge:build -Pmc_version=26.3
 ```
 
 ### Project layout
 
 - `common/` - shared Java sources and resources (client controller, catalog, API client, config, engine, HUD renderer, screen, themes, formatters, bundled `collections.json` and icon).
-- `fabric/` - Fabric entrypoint, `fabric.mod.json` template, Loom build.
-- `forge/` - Forge `@Mod` entrypoint, `mods.toml`, ForgeGradle build.
-- Loader projects compile the shared `common/src/main/java` and `common/src/main/resources` sources directly.
+- `versions/<mc_version>/java` - a tiny `McCompat` shim for the client API differences between 26.2 (GLFW key codes, `InputConstants.Type.KEYSYM`) and 26.3 (SDL scancodes, `InputConstants.Type.KEYBOARD`).
+- `fabric/` - Fabric entrypoint and Loom build; output in `fabric/build/<mc_version>/libs`.
+- `forge/` - Forge `@Mod` entrypoint and ForgeGradle build; output in `forge/build/<mc_version>/libs`.
+- Loader projects compile the shared `common/src/main/java`, `common/src/main/resources`, and the selected version's compat shim.
 
-## About Minecraft 26.1.x
+## About Minecraft 26.2 and 26.3
 
-The mod targets **Minecraft 26.1.2**, the only 26.1.x release published in Mojang's and Fabric's metadata at the time of writing; 26.1.3 had no published metadata. The loader version ranges are written to accept future 26.1.x patches.
+Each jar declares its own Minecraft dependency range (`26.2.x` / `[26.2,26.3)` for 26.2 and `26.3.x` / `[26.3,26.4)` for 26.3), so install the jar whose filename ends with your Minecraft version.
 
 ## Data, credits & license
 

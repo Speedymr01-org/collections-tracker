@@ -1,0 +1,51 @@
+name: Version Update
+description: Request support for a new Minecraft version
+title: "[Version]: Add support for Minecraft "
+labels: ["Version Update"]
+assignees:
+  - Speedymr01
+type: Feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Requesting support for a new Minecraft version. Please fill out the details below.
+
+  - type: input
+    id: version
+    attributes:
+      label: Minecraft Version
+      description: Which Minecraft version needs to be supported?
+      placeholder: e.g. 26.4
+    validations:
+      required: true
+
+  - type: dropdown
+    id: loader
+    attributes:
+      label: Loader(s) Needed
+      description: Which loaders should be supported for this version?
+      options:
+        - Both Fabric and Forge
+        - Fabric only
+        - Forge only
+    validations:
+      required: true
+
+  - type: textarea
+    id: reason
+    attributes:
+      label: Reason for Update
+      description: Why do you need support for this version? (e.g. Hypixel moved to this version)
+      placeholder: Describe why this version matters...
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Notes
+      description: Any known breaking changes or API differences in this version?
+      placeholder: Optional notes...
+    validations:
+      required: false

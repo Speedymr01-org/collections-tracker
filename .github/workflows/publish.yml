@@ -1,0 +1,163 @@
+name: Publish to Modrinth and GitHub Releases
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Inject Hypixel API Key
+        shell: bash
+        run: |
+          # Replace the empty default apiKey with the secret
+          # The key will never be exposed in logs due to masking
+          sed -i 's/public String apiKey = "";/public String apiKey = "${{ secrets.HYPIXELKEY }}";/' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java
+        env:
+          HYPIXELKEY: ${{ secrets.HYPIXELKEY }}
+
+      - name: Build project
+        run: pwsh ./build.ps1
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: mods
+          path: dist/*.jar
+          if-no-files-found: error
+
+  publish-modrinth:
+    runs-on: ubuntu-latest
+    needs: build
+    if: "endsWith(github.ref_name, '.0')"
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: mods
+          path: mods
+
+      - name: Find Fabric 26.2 JAR
+        id: fabric-26-2
+        shell: bash
+        run: |
+          jar=$(ls mods/*fabric*26.2*.jar 2>/dev/null | head -1)
+          echo "jar=$jar" >> $GITHUB_OUTPUT
+
+      - name: Find Fabric 26.3 JAR
+        id: fabric-26-3
+        shell: bash
+        run: |
+          jar=$(ls mods/*fabric*26.3*.jar 2>/dev/null | head -1)
+          echo "jar=$jar" >> $GITHUB_OUTPUT
+
+      - name: Find Forge 26.2 JAR
+        id: forge-26-2
+        shell: bash
+        run: |
+          jar=$(ls mods/*forge*26.2*.jar 2>/dev/null | head -1)
+          echo "jar=$jar" >> $GITHUB_OUTPUT
+
+      - name: Find Forge 26.3 JAR
+        id: forge-26-3
+        shell: bash
+        run: |
+          jar=$(ls mods/*forge*26.3*.jar 2>/dev/null | head -1)
+          echo "jar=$jar" >> $GITHUB_OUTPUT
+
+      - name: Upload Fabric 26.2 to Modrinth
+        uses: RubixDev/modrinth-upload@v1
+        with:
+          token: ${{ secrets.MODRINTH_TOKEN }}
+          file_path: ${{ steps.fabric-26-2.outputs.jar }}
+          name: ${{ github.ref_name }}
+          version: ${{ github.ref_name }} (Fabric 26.2)
+          changelog: ""
+          relations: ""
+          game_versions: "26.2"
+          release_type: release
+          loaders: fabric
+          project_id: ${{ secrets.MODRINTH_PROJECT_ID }}
+
+      - name: Upload Fabric 26.3 to Modrinth
+        uses: RubixDev/modrinth-upload@v1
+        with:
+          token: ${{ secrets.MODRINTH_TOKEN }}
+          file_path: ${{ steps.fabric-26-3.outputs.jar }}
+          name: ${{ github.ref_name }}
+          version: ${{ github.ref_name }} (Fabric 26.3)
+          changelog: ""
+          relations: ""
+          game_versions: "26.3"
+          release_type: release
+          loaders: fabric
+          project_id: ${{ secrets.MODRINTH_PROJECT_ID }}
+
+      - name: Upload Forge 26.2 to Modrinth
+        uses: RubixDev/modrinth-upload@v1
+        with:
+          token: ${{ secrets.MODRINTH_TOKEN }}
+          file_path: ${{ steps.forge-26-2.outputs.jar }}
+          name: ${{ github.ref_name }}
+          version: ${{ github.ref_name }} (Forge 26.2)
+          changelog: ""
+          relations: ""
+          game_versions: "26.2"
+          release_type: release
+          loaders: forge
+          project_id: ${{ secrets.MODRINTH_PROJECT_ID }}
+
+      - name: Upload Forge 26.3 to Modrinth
+        uses: RubixDev/modrinth-upload@v1
+        with:
+          token: ${{ secrets.MODRINTH_TOKEN }}
+          file_path: ${{ steps.forge-26-3.outputs.jar }}
+          name: ${{ github.ref_name }}
+          version: ${{ github.ref_name }} (Forge 26.3)
+          changelog: ""
+          relations: ""
+          game_versions: "26.3"
+          release_type: release
+          loaders: forge
+          project_id: ${{ secrets.MODRINTH_PROJECT_ID }}
+
+  github-release:
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: mods
+          path: mods
+
+      - name: Delete existing release (if any)
+        run: |
+          gh release delete "${{ github.ref_name }}" --yes --repo "${{ github.repository }}" || true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          files: |
+            mods/*.jar

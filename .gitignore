@@ -22,3 +22,6 @@ Thumbs.db
 run/
 **/run/
 logs/
+
+# Local build output
+dist/
