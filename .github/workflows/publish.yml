@@ -22,25 +22,38 @@ jobs:
           distribution: temurin
           java-version: 25
 
+      - name: Cache Gradle home
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      - name: Cache Forge mavenizer
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/minecraftforge
+          key: forge-mavenizer-${{ hashFiles('build.gradle', 'gradle.properties') }}
+          restore-keys: forge-mavenizer-
+
       - name: Inject Hypixel API Key
         shell: bash
+        env:
+          HYPIXELKEY: ${{ secrets.HYPIXELKEY }}
         run: |
           if [ -z "$HYPIXELKEY" ]; then
             echo "::error::HYPIXELKEY secret is not set"
             exit 1
           fi
           sed -i 's/public String apiKey = "";/public String apiKey = "${{ secrets.HYPIXELKEY }}";/' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java
-          # Verify the substitution landed without echoing the key itself
           if grep -q 'public String apiKey = "";' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java; then
             echo "::error::Key injection failed - apiKey field is still empty"
             exit 1
           fi
           KEY_LEN=${#HYPIXELKEY}
           echo "✅ Hypixel API key injected successfully (${KEY_LEN} chars)"
-        env:
-          HYPIXELKEY: ${{ secrets.HYPIXELKEY }}
-        env:
-          HYPIXELKEY: ${{ secrets.HYPIXELKEY }}
 
       - name: Build project
         run: pwsh ./build.ps1
@@ -111,7 +124,7 @@ jobs:
         with:
           token: ${{ secrets.MODRINTH_TOKEN }}
           file_path: ${{ steps.fabric-26-3.outputs.jar }}
-          name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }} (Fabric 26.3)
           version: ${{ github.ref_name }} (Fabric 26.3)
           changelog: ""
           relations: ""
@@ -125,7 +138,7 @@ jobs:
         with:
           token: ${{ secrets.MODRINTH_TOKEN }}
           file_path: ${{ steps.forge-26-2.outputs.jar }}
-          name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }} (Forge 26.2)
           version: ${{ github.ref_name }} (Forge 26.2)
           changelog: ""
           relations: ""
@@ -139,7 +152,7 @@ jobs:
         with:
           token: ${{ secrets.MODRINTH_TOKEN }}
           file_path: ${{ steps.forge-26-3.outputs.jar }}
-          name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }} (Forge 26.3)
           version: ${{ github.ref_name }} (Forge 26.3)
           changelog: ""
           relations: ""

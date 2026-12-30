@@ -44,6 +44,9 @@ repositories {
     minecraft.mavenizer(it)
     maven fg.forgeMaven
     maven fg.minecraftLibsMaven
+    // Explicit fallback for Forge-only artifacts (e.g. JarJarFileSystems) that
+    // are not mirrored on Maven Central or libraries.minecraft.net.
+    maven { url 'https://maven.minecraftforge.net/' }
     mavenCentral()
 }
 
