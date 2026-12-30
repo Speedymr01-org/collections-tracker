@@ -25,9 +25,20 @@ jobs:
       - name: Inject Hypixel API Key
         shell: bash
         run: |
-          # Replace the empty default apiKey with the secret
-          # The key will never be exposed in logs due to masking
+          if [ -z "$HYPIXELKEY" ]; then
+            echo "::error::HYPIXELKEY secret is not set"
+            exit 1
+          fi
           sed -i 's/public String apiKey = "";/public String apiKey = "${{ secrets.HYPIXELKEY }}";/' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java
+          # Verify the substitution landed without echoing the key itself
+          if grep -q 'public String apiKey = "";' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java; then
+            echo "::error::Key injection failed - apiKey field is still empty"
+            exit 1
+          fi
+          KEY_LEN=${#HYPIXELKEY}
+          echo "✅ Hypixel API key injected successfully (${KEY_LEN} chars)"
+        env:
+          HYPIXELKEY: ${{ secrets.HYPIXELKEY }}
         env:
           HYPIXELKEY: ${{ secrets.HYPIXELKEY }}
 
