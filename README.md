@@ -1,3 +1,5 @@
+[![Publish to Modrinth and GitHub Releases](https://github.com/Speedymr01-org/collections-tracker/actions/workflows/publish.yml/badge.svg)](https://github.com/Speedymr01-org/collections-tracker/actions/workflows/publish.yml)
+
 # Collections Tracker
 
 A Hypixel SkyBlock **Collections Tracker** mod for **Minecraft 26.2 and 26.3** on both **Fabric** and **Forge** (NeoForge-free). Each Minecraft version has its own Fabric and Forge jar because the client API changed between 26.2 and 26.3.
