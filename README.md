@@ -23,7 +23,7 @@ Press **Backspace** to open the in-game overlay: browse every SkyBlock collectio
 1. Install the loader matching your Minecraft version:
    - **26.2**: Fabric Loader 0.20.1+ with Fabric API `0.161.2+26.2`, or Forge `26.2-65.1.11`.
    - **26.3**: Fabric Loader 0.20.1+ with Fabric API `0.170.0+26.3`, or Forge `26.3-66.1.14`.
-2. Drop the matching jar from `dist/` (for example `collectionstracker-fabric-1.0.0+26.3.jar` or `collectionstracker-forge-1.0.0+26.2.jar`) into your `mods/` folder.
+2. Drop the matching jar from `dist/` (for example `collectionstracker-fabric-0.0.4+26.3.jar` or `collectionstracker-forge-0.0.4+26.2.jar`) into your `mods/` folder.
 3. Launch the game and press **Backspace**. Profile data loads automatically through Mojang key-pair authentication via the hysky.de proxy; no API key is required. You can optionally paste a Hypixel API key from <https://developer.hypixel.net/> in **Data & API** to fetch directly from Hypixel instead, or enable Demo mode to try the HUD offline.
 
 > Hypixel no longer lets you create or view API keys in-game; keys must be created on <https://developer.hypixel.net/>. A key you enter is stored only in your local config file and sent only to `api.hypixel.net`. When no key is configured, the mod authenticates using your Minecraft account's Mojang key pair against `hysky.de`, which then proxies profile requests to `api.hypixel.net`; no token is persisted to disk.

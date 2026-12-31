@@ -41,7 +41,7 @@ public final class ApiAuthentication {
     private static final String AUTH_URL = "https://hysky.de/api/aaron/authenticate";
     private static final String MOD_ID = "collectionstracker";
     /** Reported to the hysky.de auth endpoint; keep in sync with {@code mod_version} in gradle.properties. */
-    private static final String MOD_VERSION = "1.0.0";
+    private static final String MOD_VERSION = "0.0.4";
     private static final long RETRY_DELAY_MS = 5L * 60L * 1000L;
     private static final long MIN_REAUTH_INTERVAL_MS = 30_000L;
 

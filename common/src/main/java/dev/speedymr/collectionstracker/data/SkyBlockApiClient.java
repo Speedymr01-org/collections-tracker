@@ -19,7 +19,7 @@ public final class SkyBlockApiClient {
     public static final String CATALOG_URL = "https://api.hypixel.net/v2/resources/skyblock/collections";
     public static final String PROFILES_URL = "https://api.hypixel.net/v2/skyblock/profiles?uuid=";
     private static final String PROXY_BASE = "https://hysky.de/api/hypixel/v2/";
-    private static final String USER_AGENT = "CollectionsTracker/1.0.0 (+https://github.com/Speedymr01-org/collections-tracker)";
+    private static final String USER_AGENT = "CollectionsTracker/0.0.4 (+https://github.com/Speedymr01-org/collections-tracker)";
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
