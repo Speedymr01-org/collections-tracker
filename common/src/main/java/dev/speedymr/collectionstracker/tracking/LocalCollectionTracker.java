@@ -4,39 +4,35 @@ import dev.speedymr.collectionstracker.CollectionsTracker;
 import dev.speedymr.collectionstracker.data.CollectionCatalog;
 import dev.speedymr.collectionstracker.data.CollectionCatalog.CollectionDef;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Live local collection estimator. Hypixel applies farming/mining/foraging fortune
- * server-side before items reach the client, so counting the items the client actually
- * receives already includes fortune multipliers and overkill drops.
+ * Live local collection estimator.
  *
- * <p>Two local sources feed the running delta:</p>
+ * <p>Tracks gains via two server-authoritative message sources only — no inventory
+ * diffing. Inventory diffs are unreliable on SkyBlock because items arrive from
+ * too many non-collection sources (AH, bazaar, chests, coop, etc.).</p>
+ *
  * <ul>
- *   <li>inventory slot diffs (items picked up), and</li>
- *   <li>chat / action-bar / {@code [Sacks]} messages (items routed straight to sacks or
- *       collections reported by the server).</li>
+ *   <li>Chat messages containing {@code (Collection)} — e.g. {@code +1 Wheat (Collection)}</li>
+ *   <li>{@code [Sacks]} hover text — items deposited directly into sacks</li>
  * </ul>
  *
- * <p>The deltas are layered on top of the last Hypixel API total and reconciled whenever
- * a fresh profile response arrives, so local drift can never accumulate forever.</p>
+ * <p>Deltas sit on top of the last API total and are reconciled when a fresh
+ * profile response arrives.</p>
  */
 public final class LocalCollectionTracker {
     private static final Map<String, String> ALIASES = Map.ofEntries(
@@ -75,9 +71,6 @@ public final class LocalCollectionTracker {
     // "Wheat Collection: +1" / "Wheat Collection +1"
     private static final Pattern COLLECTION_LINE_PATTERN = Pattern.compile(
             "(?i)([A-Za-z' ]+?)\\s+Collection\\s*[:\\-]?\\s*\\+([\\d,]+(?:\\.\\d+)?\\s*[kKmMbB]?)");
-    // "Wheat: +1 (1,234/5,000)" or "+1 Wheat (1,234/5,000)"
-    private static final Pattern PROGRESS_PATTERN = Pattern.compile(
-            "(?i)\\+([\\d,]+(?:\\.\\d+)?\\s*[kKmMbB]?)\\s+([A-Za-z' ]+?)\\s*\\([\\d,.]+\\s*[kKmMbB]?\\s*/\\s*[\\d,.]+\\s*[kKmMbB]?\\)");
     // [Sacks] hover line: "+3 Wheat (Agronomy Sack)"
     private static final Pattern SACK_PATTERN = Pattern.compile(
             " *([+-])([\\d,]+)\\s+(.+?)\\s+\\((.+)\\)");
@@ -85,14 +78,13 @@ public final class LocalCollectionTracker {
     private final Map<String, String> nameToCollection = new HashMap<>();
     private final Set<String> catalogIds = new HashSet<>();
     private final Map<String, Long> deltas = new LinkedHashMap<>();
-    private final Map<String, Long> inventoryCounts = new HashMap<>();
-    private final Map<String, Long> scratchCounts = new HashMap<>();
 
-    private ClientLevel lastLevel;
-    private UUID lastPlayer;
-    private boolean baselineReady;
     private String lastActionBar = "";
     private long lastActionBarAt;
+
+    // ------------------------------------------------------------------
+    // Catalog
+    // ------------------------------------------------------------------
 
     public void updateCatalog(CollectionCatalog catalog) {
         nameToCollection.clear();
@@ -111,6 +103,10 @@ public final class LocalCollectionTracker {
         deltas.keySet().removeIf(id -> !catalogIds.isEmpty() && !catalogIds.contains(id));
     }
 
+    // ------------------------------------------------------------------
+    // Delta accessors
+    // ------------------------------------------------------------------
+
     public long delta(String collectionId) {
         if (collectionId == null) {
             return 0L;
@@ -125,24 +121,16 @@ public final class LocalCollectionTracker {
 
     public void resetAll() {
         deltas.clear();
-        inventoryCounts.clear();
-        scratchCounts.clear();
-        lastLevel = null;
-        lastPlayer = null;
-        baselineReady = false;
         lastActionBar = "";
         lastActionBarAt = 0L;
     }
 
+    /** No-op — kept so callers don't need updating. */
     public void resetSnapshot() {
-        inventoryCounts.clear();
-        lastLevel = null;
-        lastPlayer = null;
-        baselineReady = false;
     }
 
     // ------------------------------------------------------------------
-    // Chat / action bar / sacks
+    // Message parsing
     // ------------------------------------------------------------------
 
     /** Called from loader message events (Fabric message API / Forge system message event). */
@@ -155,33 +143,46 @@ public final class LocalCollectionTracker {
             if (plain.isEmpty()) {
                 return;
             }
+
+            // [Sacks] — items deposited to sacks, amounts in hover text.
             if (plain.startsWith("[Sacks]")) {
                 handleSackMessage(message, now);
                 return;
             }
+
+            // Action bar: dedupe identical consecutive packets (server resends every tick).
             if (overlay) {
                 if (plain.equals(lastActionBar) && now - lastActionBarAt < 250L) {
                     return;
                 }
                 lastActionBar = plain;
                 lastActionBarAt = now;
-            } else if (!plain.toLowerCase(Locale.ROOT).contains("collection")) {
+            }
+
+            // Only parse messages that explicitly reference a collection gain.
+            // This guards against false positives from skill XP and other chat noise.
+            String lower = plain.toLowerCase(Locale.ROOT);
+            if (!lower.contains("collection")) {
                 return;
             }
-            boolean mentionCollection = plain.toLowerCase(Locale.ROOT).contains("collection");
-            if (mentionCollection) {
-                parseGain(GAIN_PATTERN, plain, 1, 2, now);
-                parseGain(COLLECTION_LINE_PATTERN, plain, 2, 1, now);
-            }
-            if (overlay) {
-                parseGain(PROGRESS_PATTERN, plain, 1, 2, now);
+
+            // Run both patterns but guard against double-counting: GAIN_PATTERN fires on
+            // "+1 Wheat (Collection)" and COLLECTION_LINE_PATTERN fires on "Wheat Collection: +1".
+            // Both can appear in the same string, so we dedupe by tracking what we've already added
+            // within this single message invocation.
+            Map<String, Long> thisMessage = new HashMap<>();
+            collectGains(GAIN_PATTERN, plain, 1, 2, thisMessage);
+            collectGains(COLLECTION_LINE_PATTERN, plain, 2, 1, thisMessage);
+            for (Map.Entry<String, Long> entry : thisMessage.entrySet()) {
+                addDelta(entry.getKey(), entry.getValue(), now);
             }
         } catch (Exception exception) {
             CollectionsTracker.LOGGER.debug("Local tracker ignored message: {}", exception.getMessage());
         }
     }
 
-    private void parseGain(Pattern pattern, String plain, int amountGroup, int itemGroup, long now) {
+    private void collectGains(Pattern pattern, String plain, int amountGroup, int itemGroup,
+                               Map<String, Long> accumulator) {
         Matcher matcher = pattern.matcher(plain);
         while (matcher.find()) {
             Long amount = parseAmount(matcher.group(amountGroup));
@@ -191,17 +192,14 @@ public final class LocalCollectionTracker {
             }
             String id = collectionForName(itemName);
             if (id != null) {
-                addDelta(id, amount, now);
+                accumulator.merge(id, amount, Long::max); // take the larger match, not the sum
             }
         }
     }
 
     private void handleSackMessage(Component message, long now) {
-        java.util.List<String> hovers = new java.util.ArrayList<>();
+        List<String> hovers = new ArrayList<>();
         collectHoverTexts(message, 0, hovers);
-        if (hovers.isEmpty()) {
-            return;
-        }
         for (String hover : hovers) {
             if (hover == null || hover.isBlank()) {
                 continue;
@@ -225,7 +223,7 @@ public final class LocalCollectionTracker {
         }
     }
 
-    private static void collectHoverTexts(Component component, int depth, java.util.List<String> out) {
+    private static void collectHoverTexts(Component component, int depth, List<String> out) {
         if (component == null || depth > 12) {
             return;
         }
@@ -243,120 +241,16 @@ public final class LocalCollectionTracker {
     }
 
     // ------------------------------------------------------------------
-    // Inventory diffing
-    // ------------------------------------------------------------------
-
-    public void tick(Minecraft minecraft, long now) {
-        if (minecraft == null || minecraft.player == null || minecraft.level == null) {
-            resetSnapshot();
-            return;
-        }
-        Player player = minecraft.player;
-        ClientLevel level = minecraft.level;
-        UUID playerId = player.getUUID();
-        if (level != lastLevel || !playerId.equals(lastPlayer)) {
-            inventoryCounts.clear();
-            baselineReady = false;
-            lastLevel = level;
-            lastPlayer = playerId;
-        }
-
-        boolean containerOpen = player.containerMenu != null && player.containerMenu != player.inventoryMenu;
-        Inventory inventory = player.getInventory();
-        scratchCounts.clear();
-        int size = inventory.getContainerSize();
-        for (int slot = 0; slot < size; slot++) {
-            ItemStack stack = inventory.getItem(slot);
-            if (stack == null || stack.isEmpty()) {
-                continue;
-            }
-            String id = collectionForStack(stack);
-            if (id != null) {
-                scratchCounts.merge(id, (long) stack.getCount(), Long::sum);
-            }
-        }
-        if (!containerOpen && baselineReady) {
-            for (Map.Entry<String, Long> entry : scratchCounts.entrySet()) {
-                long previous = inventoryCounts.getOrDefault(entry.getKey(), 0L);
-                long current = entry.getValue();
-                if (current > previous) {
-                    addDelta(entry.getKey(), current - previous, now);
-                }
-            }
-        }
-        // While a container is open the inventory changes are not collection pickups
-        // (buying, moving items), so they silently roll into the baseline.
-        inventoryCounts.clear();
-        inventoryCounts.putAll(scratchCounts);
-        baselineReady = true;
-    }
-
-    private String collectionForStack(ItemStack stack) {
-        String display = stack.getHoverName().getString();
-        String id = collectionForName(display);
-        if (id != null) {
-            return id;
-        }
-        // Fall back to the vanilla item name only when it is not an enchanted/custom variant.
-        try {
-            String lower = normalize(display);
-            if (lower.startsWith("enchanted ") || lower.startsWith("super ") || lower.startsWith("tight ")
-                    || lower.startsWith("dense ") || lower.startsWith("greater ") || lower.startsWith("perfect ")
-                    || lower.startsWith("hyper ") || lower.startsWith("recombobulated ")) {
-                return null;
-            }
-            String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
-            return nameToCollection.get(path.replace('_', ' '));
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private String collectionForName(String rawName) {
-        String key = normalize(rawName);
-        if (key.isEmpty()) {
-            return null;
-        }
-        if (key.startsWith("enchanted ") || key.startsWith("super ") || key.startsWith("tight ")
-                || key.startsWith("dense ") || key.startsWith("greater ") || key.startsWith("perfect ")
-                || key.startsWith("hyper ") || key.startsWith("recombobulated ")) {
-            return null;
-        }
-        String direct = nameToCollection.get(key);
-        if (direct != null) {
-            return direct;
-        }
-        // Strip trailing plural or quantity qualifiers occasionally sent by Hypixel.
-        if (key.endsWith("s")) {
-            String singular = nameToCollection.get(key.substring(0, key.length() - 1));
-            if (singular != null) {
-                return singular;
-            }
-        }
-        return null;
-    }
-
-    private void addDelta(String collectionId, long amount, long now) {
-        if (collectionId == null || amount <= 0L) {
-            return;
-        }
-        if (!catalogIds.isEmpty() && !catalogIds.contains(collectionId)) {
-            return;
-        }
-        deltas.merge(collectionId, amount, Long::sum);
-    }
-
-    // ------------------------------------------------------------------
     // API reconciliation
     // ------------------------------------------------------------------
 
     /**
-     * Folds a fresh API response into the local deltas. For the same profile, whatever the
-     * API reports as growth already includes any locally counted gains, so that amount is
-     * subtracted from the local delta; if the API total dropped (profile reset or admin
-     * change) the local delta is dropped too. Switching profiles discards everything.
+     * Folds a fresh API response into the local deltas. Growth the API already accounts for
+     * is subtracted from local deltas; if the API total dropped the delta is discarded.
+     * Switching profiles discards everything.
      */
-    public void reconcile(Map<String, Long> previousApi, Map<String, Long> freshApi, boolean sameProfile, boolean demoMode) {
+    public void reconcile(Map<String, Long> previousApi, Map<String, Long> freshApi,
+                          boolean sameProfile, boolean demoMode) {
         if (demoMode || !sameProfile) {
             deltas.clear();
             return;
@@ -384,8 +278,41 @@ public final class LocalCollectionTracker {
     }
 
     // ------------------------------------------------------------------
-    // Parsing helpers
+    // Helpers
     // ------------------------------------------------------------------
+
+    private String collectionForName(String rawName) {
+        String key = normalize(rawName);
+        if (key.isEmpty()) {
+            return null;
+        }
+        if (key.startsWith("enchanted ") || key.startsWith("super ") || key.startsWith("tight ")
+                || key.startsWith("dense ") || key.startsWith("greater ") || key.startsWith("perfect ")
+                || key.startsWith("hyper ") || key.startsWith("recombobulated ")) {
+            return null;
+        }
+        String direct = nameToCollection.get(key);
+        if (direct != null) {
+            return direct;
+        }
+        if (key.endsWith("s")) {
+            String singular = nameToCollection.get(key.substring(0, key.length() - 1));
+            if (singular != null) {
+                return singular;
+            }
+        }
+        return null;
+    }
+
+    private void addDelta(String collectionId, long amount, long now) {
+        if (collectionId == null || amount <= 0L) {
+            return;
+        }
+        if (!catalogIds.isEmpty() && !catalogIds.contains(collectionId)) {
+            return;
+        }
+        deltas.merge(collectionId, amount, Long::sum);
+    }
 
     private static String normalize(String text) {
         if (text == null) {

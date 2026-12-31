@@ -257,9 +257,7 @@ public final class CollectionTrackerClient {
         }
 
         updatePlayerContext(minecraft);
-        if (!config.demoMode && config.liveTracking && onSkyBlock && minecraft.player != null) {
-            localTracker.tick(minecraft, now);
-        } else {
+        if (!config.demoMode && !config.liveTracking) {
             localTracker.resetSnapshot();
         }
         if (catalog.isEmpty() && !catalogLoading) {
