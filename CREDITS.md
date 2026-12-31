@@ -31,7 +31,7 @@ attributed here:
 - The mod icon (`assets/collectionstracker/icon.png`) was created for this
   project and is licensed under CC BY-SA 4.0.
 - The bundled UI typeface **Barlow Semi Condensed SemiBold**
-  (`assets/collectionstracker/font/BarlowSemiCondensed-SemiBold.ttf`, drawn via
+  (`assets/collectionstracker/font/barlow-semibold.ttf`, drawn via
   `assets/collectionstracker/font/ui.json`) is by Jeremy Tribby, distributed
   under the **SIL Open Font License 1.1**. The license text ships alongside the
   font in `assets/collectionstracker/font/OFL.txt`.

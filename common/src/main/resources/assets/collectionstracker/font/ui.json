@@ -2,7 +2,7 @@
   "providers": [
     {
       "type": "ttf",
-      "file": "collectionstracker:BarlowSemiCondensed-SemiBold.ttf",
+      "file": "collectionstracker:barlow-semibold.ttf",
       "size": 9.5,
       "oversample": 2.0,
       "shift": [0, 0],
