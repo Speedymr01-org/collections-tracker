@@ -189,7 +189,7 @@ public final class ApiAuthentication {
             }
 
             byte[] publicKeyBytes = publicKeyData.key().getEncoded();
-            String publicKeyB64 = Base64.getEncoder().encodeToString(publicKeyBytes);
+            String publicKeyB64 = Base64.getMimeEncoder().encodeToString(publicKeyBytes);
             String sigB64 = Base64.getEncoder().encodeToString(publicKeyData.keySignature());
             Instant expiresAtInstant = publicKeyData.expiresAt();
             long expiresAtMillis = expiresAtInstant.toEpochMilli();
