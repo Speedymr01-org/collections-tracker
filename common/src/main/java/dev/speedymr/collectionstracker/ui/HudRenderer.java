@@ -93,11 +93,16 @@ public final class HudRenderer {
             HudModel model = buildModel(client, false);
             int baseHeight = heightFor(model, config, compact);
             float scale = effectiveScale(config.hudScale, baseHeight, guiWidth, guiHeight, 8.0F);
-            float panelWidth = WIDTH * scale;
-            float panelHeight = baseHeight * scale;
+            // For scales below 1.0 we do NOT matrix-scale (which blurs the font atlas).
+            // Instead we shrink the panel width and re-layout within it, keeping text at 1:1.
+            // For scales above 1.0 we matrix-scale the whole panel (text gets larger, still crisp).
+            int panelW = Math.round(WIDTH * Math.min(scale, 1.0F));
+            float matrixScale = Math.max(scale, 1.0F);
+            float panelWidth = panelW * matrixScale;
+            float panelHeight = baseHeight * matrixScale;
             float x = config.hudX * Math.max(0.0F, guiWidth - panelWidth);
             float y = config.hudY * Math.max(0.0F, guiHeight - panelHeight);
-            drawPanel(graphics, minecraft.font, client, config, model, x, y, scale, 1.0F, compact);
+            drawPanel(graphics, minecraft.font, client, config, model, x, y, matrixScale, panelW, 1.0F, compact);
         } catch (Exception exception) {
             CollectionsTracker.LOGGER.warn("HUD render failed", exception);
         }
@@ -120,7 +125,8 @@ public final class HudRenderer {
         CollectionTrackerClient client = CollectionTrackerClient.get();
         TrackerConfig config = client.config();
         HudModel model = buildModel(client, true);
-        drawPanel(graphics, font, client, config, model, x, y, scale, alphaMultiplier, config.compactHud);
+        // Preview pane always uses full WIDTH (it's a thumbnail, blurring is acceptable there).
+        drawPanel(graphics, font, client, config, model, x, y, scale, WIDTH, alphaMultiplier, config.compactHud);
     }
 
     // ------------------------------------------------------------------
@@ -303,7 +309,7 @@ public final class HudRenderer {
     // ------------------------------------------------------------------
 
     private static void drawPanel(GuiGraphicsExtractor g, Font font, CollectionTrackerClient client, TrackerConfig config,
-                                  HudModel model, float x, float y, float scale, float alphaMultiplier, boolean compact) {
+                                  HudModel model, float x, float y, float matrixScale, int panelW, float alphaMultiplier, boolean compact) {
         int baseHeight = heightFor(model, config, compact);
         Palette palette = Themes.byKey(config.theme);
         float opacity = Math.max(0.0F, Math.min(1.0F, config.hudOpacity / 100.0F * alphaMultiplier));
@@ -314,35 +320,36 @@ public final class HudRenderer {
         Matrix3x2fStack pose = g.pose();
         pose.pushMatrix();
         pose.translate(x, y);
-        pose.scale(scale, scale);
+        pose.scale(matrixScale, matrixScale);
 
-        g.fill(2, 3, WIDTH + 2, baseHeight + 3, withAlpha(0xFF000000, 0.35D * opacity));
-        roundRect(g, 0, 0, WIDTH, baseHeight, withAlpha(palette.border(), 0.85D * opacity));
-        roundRect(g, 1, 1, WIDTH - 2, baseHeight - 2, withAlpha(palette.panel(), 0.94D * opacity));
-        g.fillGradient(3, 1, WIDTH - 3, 3,
+        g.fill(2, 3, panelW + 2, baseHeight + 3, withAlpha(0xFF000000, 0.35D * opacity));
+        roundRect(g, 0, 0, panelW, baseHeight, withAlpha(palette.border(), 0.85D * opacity));
+        roundRect(g, 1, 1, panelW - 2, baseHeight - 2, withAlpha(palette.panel(), 0.94D * opacity));
+        g.fillGradient(3, 1, panelW - 3, 3,
                 withAlpha(palette.accent(), 0.95D * opacity),
                 withAlpha(palette.accentSecondary(), 0.95D * opacity));
 
+        int right = panelW - PAD;
         if (model.empty()) {
-            drawEmpty(g, font, model, palette, opacity);
+            drawEmpty(g, font, model, palette, opacity, right);
         } else {
-            drawRich(g, font, model, config, palette, opacity, compact);
+            drawRich(g, font, model, config, palette, opacity, compact, right);
         }
         pose.popMatrix();
     }
 
-    private static void drawEmpty(GuiGraphicsExtractor g, Font font, HudModel model, Palette palette, float opacity) {
+    private static void drawEmpty(GuiGraphicsExtractor g, Font font, HudModel model, Palette palette, float opacity, int right) {
         g.fill(PAD, 11, PAD + 4, 15, palette.accent());
         Text.draw(g, font, "COLLECTIONS TRACKER", PAD + 8, 8, withAlpha(palette.textMuted(), 0.95D), true);
-        Text.drawRight(g, font, "SETUP", RIGHT, 8, withAlpha(palette.warning(), 0.95D), true);
+        Text.drawRight(g, font, "SETUP", right, 8, withAlpha(palette.warning(), 0.95D), true);
 
-        Text.draw(g, font, trim(font, model.emptyTitle(), RIGHT - PAD), PAD, 21, palette.text(), true);
-        Text.draw(g, font, trim(font, model.emptyBody(), RIGHT - PAD), PAD, 33, palette.textMuted(), true);
-        Text.draw(g, font, trim(font, model.emptyHint(), RIGHT - PAD), PAD, 45, palette.accent(), true);
+        Text.draw(g, font, trim(font, model.emptyTitle(), right - PAD), PAD, 21, palette.text(), true);
+        Text.draw(g, font, trim(font, model.emptyBody(), right - PAD), PAD, 33, palette.textMuted(), true);
+        Text.draw(g, font, trim(font, model.emptyHint(), right - PAD), PAD, 45, palette.accent(), true);
     }
 
     private static void drawRich(GuiGraphicsExtractor g, Font font, HudModel model, TrackerConfig config,
-                                 Palette palette, float opacity, boolean compact) {
+                                 Palette palette, float opacity, boolean compact, int right) {
         CollectionDef def = model.def();
         Tier next = def.nextTier(model.amount());
         boolean maxed = next == null;
@@ -351,15 +358,15 @@ public final class HudRenderer {
         g.fill(PAD, 11, PAD + 4, 15, palette.accent());
         Text.draw(g, font, "COLLECTIONS TRACKER", PAD + 8, 8, withAlpha(palette.textMuted(), 0.95D), true);
         String category = def.categoryName().toUpperCase(Locale.ROOT);
-        Text.drawRight(g, font, category, RIGHT, 8, withAlpha(palette.textMuted(), 0.85D), true);
+        Text.drawRight(g, font, category, right, 8, withAlpha(palette.textMuted(), 0.85D), true);
 
         // Collection title + tier badge.
         String tierLabel = maxed ? "MAXED" : Format.tier(def.tierReached(model.amount())).toUpperCase(Locale.ROOT);
         int badgeWidth = Text.width(font, tierLabel) + 8;
         int badgeColor = maxed ? palette.positive() : palette.accent();
-        roundRect(g, RIGHT - badgeWidth, 19, badgeWidth, 12, withAlpha(badgeColor, 0.20D));
-        Text.draw(g, font, tierLabel, RIGHT - badgeWidth + 4, 21, badgeColor, true);
-        String title = trim(font, def.name(), RIGHT - PAD - badgeWidth - 6);
+        roundRect(g, right - badgeWidth, 19, badgeWidth, 12, withAlpha(badgeColor, 0.20D));
+        Text.draw(g, font, tierLabel, right - badgeWidth + 4, 21, badgeColor, true);
+        String title = trim(font, def.name(), right - PAD - badgeWidth - 6);
         Text.draw(g, font, title, PAD, 21, palette.text(), true);
 
         // Amount line: current / target and percentage.
@@ -368,16 +375,17 @@ public final class HudRenderer {
         Text.draw(g, font, amountText, PAD, 35, palette.text(), true);
         Text.draw(g, font, targetText, PAD + Text.width(font, amountText) + 4, 35, palette.textMuted(), true);
         String percent = Format.percent((float) model.progress());
-        Text.drawRight(g, font, percent, RIGHT, 35, badgeColor, true);
+        Text.drawRight(g, font, percent, right, 35, badgeColor, true);
 
         // Progress bar.
         int barY = 49;
         int barHeight = 5;
-        roundRect(g, PAD, barY, RIGHT - PAD, barHeight, withAlpha(palette.barTrack(), 0.95D));
+        int barW = right - PAD;
+        roundRect(g, PAD, barY, barW, barHeight, withAlpha(palette.barTrack(), 0.95D));
         float progress = Math.max(0.0F, Math.min(1.0F, (float) model.progress()));
-        int filled = Math.round((RIGHT - PAD) * progress);
+        int filled = Math.round(barW * progress);
         if (filled > 0) {
-            filled = Math.max(4, Math.min(RIGHT - PAD, filled));
+            filled = Math.max(4, Math.min(barW, filled));
             roundRect(g, PAD, barY, filled, barHeight, palette.accent());
             g.fillGradient(PAD + 1, barY + 1, PAD + Math.max(2, filled - 1), barY + barHeight - 1,
                     withAlpha(palette.accent(), 0.95D), withAlpha(palette.accentSecondary(), 0.95D));
@@ -390,9 +398,9 @@ public final class HudRenderer {
             if (rates && eta) {
                 String etaText = maxed ? "Complete" : (model.eta() < 0.0D ? "--" : Format.eta(model.eta()));
                 String left = Format.rate(model.rate());
-                String right = "ETA " + etaText;
+                String rightStr = "ETA " + etaText;
                 Text.draw(g, font, left, PAD, cursor, palette.accent(), true);
-                Text.drawRight(g, font, right, RIGHT, cursor, palette.text(), true);
+                Text.drawRight(g, font, rightStr, right, cursor, palette.text(), true);
             } else if (rates) {
                 Text.draw(g, font, "Rate " + Format.rate(model.rate()), PAD, cursor, palette.accent(), true);
             } else if (eta) {
@@ -403,17 +411,17 @@ public final class HudRenderer {
         }
 
         if (config.showRates) {
-            drawDetailRow(g, font, "Rate", Format.rate(model.rate()), palette.accent(), cursor, palette);
+            drawDetailRow(g, font, "Rate", Format.rate(model.rate()), palette.accent(), cursor, right, palette);
             cursor += ROW;
         }
         if (config.showEta) {
             String eta = maxed ? "Complete" : (model.eta() < 0.0D ? "--" : Format.eta(model.eta()));
-            drawDetailRow(g, font, "ETA to next tier", eta, palette.text(), cursor, palette);
+            drawDetailRow(g, font, "ETA to next tier", eta, palette.text(), cursor, right, palette);
             cursor += ROW;
         }
         if (config.showXpRate) {
             String xp = "+" + Format.rate(model.xpRate());
-            drawDetailRow(g, font, "SkyBlock XP / min", xp, palette.positive(), cursor, palette);
+            drawDetailRow(g, font, "SkyBlock XP / min", xp, palette.positive(), cursor, right, palette);
             cursor += ROW;
         }
         if (config.showNextReward || config.showSparkline || config.showProfile) {
@@ -442,19 +450,19 @@ public final class HudRenderer {
             }
             Text.draw(g, font, heading, PAD, cursor, headingColor, true);
             cursor += ROW;
-            Text.draw(g, font, trim(font, line, RIGHT - PAD), PAD, cursor, palette.text(), true);
+            Text.draw(g, font, trim(font, line, right - PAD), PAD, cursor, palette.text(), true);
             cursor += ROW;
         }
         if (config.showSparkline) {
-            drawSparkline(g, font, model, palette, PAD, cursor, RIGHT - PAD, 22, opacity);
+            drawSparkline(g, font, model, palette, PAD, cursor, right - PAD, 22, opacity);
             cursor += 27;
         }
         if (config.showProfile) {
-            g.fill(PAD, cursor - 2, RIGHT, cursor - 1, withAlpha(palette.border(), 0.80D * opacity));
+            g.fill(PAD, cursor - 2, right, cursor - 1, withAlpha(palette.border(), 0.80D * opacity));
             String statusText = model.statusShort();
             int statusColor = statusColor(model.status(), palette);
             int statusWidth = Text.width(font, statusText) + 8;
-            int statusX = RIGHT - statusWidth;
+            int statusX = right - statusWidth;
             g.fill(statusX, cursor + 3, statusX + 4, cursor + 7, statusColor);
             Text.draw(g, font, statusText, statusX + 7, cursor + 1, statusColor, true);
             String profile = "Profile: " + (model.profileLabel() == null || model.profileLabel().isBlank()
@@ -465,9 +473,9 @@ public final class HudRenderer {
     }
 
     private static void drawDetailRow(GuiGraphicsExtractor g, Font font, String label, String value,
-                                      int valueColor, int y, Palette palette) {
+                                      int valueColor, int y, int right, Palette palette) {
         Text.draw(g, font, label, PAD, y, palette.textMuted(), true);
-        Text.drawRight(g, font, value, RIGHT, y, valueColor, true);
+        Text.drawRight(g, font, value, right, y, valueColor, true);
     }
 
     private static void drawSparkline(GuiGraphicsExtractor g, Font font, HudModel model, Palette palette,

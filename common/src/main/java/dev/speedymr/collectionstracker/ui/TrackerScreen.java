@@ -512,8 +512,8 @@ public final class TrackerScreen extends Screen {
         if (!config.hudEnabled) {
             footer = "HUD is disabled - enable it under Visibility";
             footerColor = p.warning();
-        } else if (layout.scale() + 0.01F < config.hudScale) {
-            footer = String.format(Locale.ROOT, "Preview scaled to %.2fx (in-game %.2fx)", layout.scale(), config.hudScale);
+        } else if (config.hudScale > 1.0F && layout.scale() + 0.01F < config.hudScale) {
+            footer = String.format(Locale.ROOT, "Preview at 1x; in-game HUD upscaled to %.2fx", config.hudScale);
             footerColor = p.textMuted();
         } else {
             footer = "Position stored relative to the screen edges";
