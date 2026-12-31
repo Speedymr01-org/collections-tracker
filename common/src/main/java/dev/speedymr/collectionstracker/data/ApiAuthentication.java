@@ -227,6 +227,7 @@ public final class ApiAuthentication {
                     .timeout(Duration.ofSeconds(20))
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
+                    .header("Accept-Encoding", "gzip, deflate")
                     .header("User-Agent", userAgent())
                     .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))
                     .build();
