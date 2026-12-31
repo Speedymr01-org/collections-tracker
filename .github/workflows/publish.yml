@@ -2,8 +2,6 @@ name: Publish to Modrinth and GitHub Releases
 
 on:
   push:
-    tags:
-      - "v*"
   schedule:
     # Every 5 days at 03:00 UTC — keeps Gradle and Forge mavenizer caches alive
     # (GitHub evicts caches not accessed in 7 days). No release is created.
@@ -35,23 +33,6 @@ jobs:
             C:\Users\runneradmin\.gradle\wrapper
           key: gradle-fabric-${{ hashFiles('**/*.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-fabric-
-
-      - name: Inject Hypixel API Key
-        shell: bash
-        env:
-          HYPIXELKEY: ${{ secrets.HYPIXELKEY }}
-        run: |
-          if [ -z "$HYPIXELKEY" ]; then
-            echo "::error::HYPIXELKEY secret is not set"
-            exit 1
-          fi
-          sed -i 's/public String apiKey = "";/public String apiKey = "${{ secrets.HYPIXELKEY }}";/' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java
-          if grep -q 'public String apiKey = "";' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java; then
-            echo "::error::Key injection failed - apiKey field is still empty"
-            exit 1
-          fi
-          KEY_LEN=${#HYPIXELKEY}
-          echo "✅ Hypixel API key injected successfully (${KEY_LEN} chars)"
 
       - name: Build Fabric 26.2
         run: pwsh ./build.ps1 -Target fabric -McVersion 26.2
@@ -95,23 +76,6 @@ jobs:
             C:\Users\runneradmin\.gradle\wrapper
           key: gradle-forge-${{ hashFiles('**/*.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-forge-
-
-      - name: Inject Hypixel API Key
-        shell: bash
-        env:
-          HYPIXELKEY: ${{ secrets.HYPIXELKEY }}
-        run: |
-          if [ -z "$HYPIXELKEY" ]; then
-            echo "::error::HYPIXELKEY secret is not set"
-            exit 1
-          fi
-          sed -i 's/public String apiKey = "";/public String apiKey = "${{ secrets.HYPIXELKEY }}";/' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java
-          if grep -q 'public String apiKey = "";' common/src/main/java/dev/speedymr/collectionstracker/config/TrackerConfig.java; then
-            echo "::error::Key injection failed - apiKey field is still empty"
-            exit 1
-          fi
-          KEY_LEN=${#HYPIXELKEY}
-          echo "✅ Hypixel API key injected successfully (${KEY_LEN} chars)"
 
       - name: Build Forge 26.2
         run: pwsh ./build.ps1 -Target forge -McVersion 26.2

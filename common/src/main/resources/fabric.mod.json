@@ -6,9 +6,9 @@
   "description": "${mod_description}",
   "authors": ["${mod_authors}"],
   "contact": {
-    "homepage": "https://github.com/Speedymr01/collections-tracker",
-    "sources": "https://github.com/Speedymr01/collections-tracker",
-    "issues": "https://github.com/Speedymr01/collections-tracker/issues"
+    "homepage": "https://github.com/Speedymr01-org/collections-tracker",
+    "sources": "https://github.com/Speedymr01-org/collections-tracker",
+    "issues": "https://github.com/Speedymr01-org/collections-tracker/issues"
   },
   "license": "${mod_license}",
   "icon": "assets/collectionstracker/icon.png",

@@ -271,7 +271,9 @@ public final class CollectionTrackerClient {
         if (minecraft.gameDirectory != null) {
             configPath = minecraft.gameDirectory.toPath().resolve("config").resolve("collectionstracker.json");
             config = TrackerConfig.load(configPath);
-            ApiAuthentication.init();
+            if (config.apiKey.isBlank()) {
+                ApiAuthentication.init();
+            }
         }
         if (catalog.isEmpty()) {
             catalog = bundledCatalog;
@@ -431,7 +433,10 @@ public final class CollectionTrackerClient {
         lastError = null;
         clearProfileState();
         nextProfilePollAt = 0L;
-        forcePoll = !config.apiKey.isBlank();
+        if (config.apiKey.isBlank()) {
+            ApiAuthentication.init();
+        }
+        forcePoll = !config.apiKey.isBlank() || ApiAuthentication.getToken() != null;
         updateApiStatus(Minecraft.getInstance(), System.currentTimeMillis());
     }
 
@@ -454,7 +459,10 @@ public final class CollectionTrackerClient {
             demoAmounts.clear();
             refreshDerived();
             nextProfilePollAt = 0L;
-            forcePoll = !config.apiKey.isBlank();
+            if (config.apiKey.isBlank()) {
+                ApiAuthentication.init();
+            }
+            forcePoll = !config.apiKey.isBlank() || ApiAuthentication.getToken() != null;
         }
         saveConfig();
         syncEngine(System.currentTimeMillis());

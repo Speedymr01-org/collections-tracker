@@ -25,3 +25,6 @@ logs/
 
 # Local build output
 dist/
+
+# Local agent task notes
+.agents/

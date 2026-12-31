@@ -38,5 +38,5 @@ attributed here:
 
 If you redistribute or adapt Collections Tracker, keep this file and LICENSE
 with the work, credit "Collections Tracker by Speedymr01 and contributors",
-link to <https://github.com/Speedymr01/collections-tracker>, and license your
+link to <https://github.com/Speedymr01-org/collections-tracker>, and license your
 adaptations under CC BY-SA 4.0.

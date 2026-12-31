@@ -5,6 +5,8 @@ import com.google.gson.JsonParser;
 import dev.speedymr.collectionstracker.CollectionsTracker;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ProfileKeyPairManager;
+import net.minecraft.world.entity.player.ProfileKeyPair;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,30 +18,38 @@ import java.security.Signature;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Handles Mojang key-pair authentication against the hysky.de proxy.
  *
- * <p>All Minecraft API calls run on the MC client thread (via
- * {@link net.minecraft.client.multiplayer.ProfileKeyPairManager#prepareKeyPair()}); the HTTP
- * call and token write run on the daemon scheduler thread. The {@code token} field is
- * {@code volatile} so that reads from the client thread are always visible.
+ * <p>Minecraft key-pair access ({@link ProfileKeyPairManager#prepareKeyPair()}) and reading the
+ * player's UUID always happen on the client thread. Payload signing, the HTTP exchange, token
+ * state and retry/refresh scheduling run on a single daemon scheduler thread. {@code token} and
+ * {@code tokenExpiresAtMs} are {@code volatile} so the client thread always sees the latest values.
  *
- * <p>{@link #getToken()} returns the current bearer token, or {@code null} if none has been
- * obtained yet (offline mode, key expired, authentication failed, or not yet completed).
+ * <p>{@link #getToken()} returns the current bearer token, or {@code null} if none is available
+ * (offline mode, key expired, authentication failed, not yet completed, or invalidated).
  */
 public final class ApiAuthentication {
 
     private static final String AUTH_URL = "https://hysky.de/api/aaron/authenticate";
     private static final String MOD_ID = "collectionstracker";
-    private static final String MOD_VERSION = "0.0.2";
-    private static final long RETRY_DELAY_SECONDS = 5L * 60L;
+    /** Reported to the hysky.de auth endpoint; keep in sync with {@code mod_version} in gradle.properties. */
+    private static final String MOD_VERSION = "1.0.0";
+    private static final long RETRY_DELAY_MS = 5L * 60L * 1000L;
+    private static final long MIN_REAUTH_INTERVAL_MS = 30_000L;
 
     private static volatile String token = null;
+    private static volatile long tokenExpiresAtMs = 0L;
+    private static volatile boolean initCalled = false;
+    private static volatile long lastAuthAttemptAt = 0L;
+    private static final AtomicBoolean authInFlight = new AtomicBoolean(false);
 
     private static final ScheduledExecutorService SCHEDULER = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "collectionstracker-auth");
@@ -54,127 +64,179 @@ public final class ApiAuthentication {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private static volatile boolean initCalled = false;
-
     private ApiAuthentication() {
     }
 
     /**
-     * Idempotent — safe to call from {@code ensureInitialized()}. Spawns an async task that
-     * fetches the player's Mojang key pair and authenticates against the hysky.de proxy.
+     * Idempotent — safe to call from {@code ensureInitialized()} when no direct Hypixel API key is
+     * configured. Starts the asynchronous Mojang key-pair authentication flow.
      */
     public static void init() {
         if (initCalled) {
             return;
         }
         initCalled = true;
-        SCHEDULER.submit(ApiAuthentication::authenticate);
+        scheduleAuthOnClientThread(0L);
     }
 
     /**
-     * Returns the current bearer token, or {@code null} if authentication has not yet completed
-     * or failed.
+     * Returns the current bearer token, or {@code null} if authentication has not completed, failed,
+     * was invalidated, or the token has expired. An expired token triggers a re-authentication.
      */
     public static String getToken() {
-        return token;
+        String current = token;
+        if (current == null) {
+            return null;
+        }
+        if (tokenExpiresAtMs > 0L && tokenExpiresAtMs <= System.currentTimeMillis()) {
+            invalidate();
+            return null;
+        }
+        return current;
+    }
+
+    /**
+     * Discards the current token (for example after the proxy rejected it with HTTP 401/403) and
+     * schedules a fresh authentication. Safe to call from any thread.
+     */
+    public static void invalidate() {
+        token = null;
+        tokenExpiresAtMs = 0L;
+        scheduleAuthOnClientThread(0L);
     }
 
     // ------------------------------------------------------------------
     // Internal auth flow
     // ------------------------------------------------------------------
 
-    private static void authenticate() {
-        try {
+    /** Runs {@link #beginAuth()} on the client thread after an optional delay. */
+    private static void scheduleAuthOnClientThread(long delayMs) {
+        Runnable submit = () -> {
             Minecraft minecraft = Minecraft.getInstance();
-            minecraft.getProfileKeyPairManager().prepareKeyPair().thenAcceptAsync(optional -> {
-                if (optional.isEmpty()) {
-                    CollectionsTracker.LOGGER.warn("[CollectionsTracker] No Mojang key pair available (offline mode?)");
-                    scheduleRetry();
-                    return;
-                }
-                var keyPair = optional.get();
+            if (minecraft != null) {
+                minecraft.execute(ApiAuthentication::beginAuth);
+            }
+        };
+        if (delayMs <= 0L) {
+            SCHEDULER.submit(submit);
+        } else {
+            SCHEDULER.schedule(submit, delayMs, TimeUnit.MILLISECONDS);
+        }
+    }
 
-                try {
-                    var publicKeyData = keyPair.publicKey().data();
+    /** Client-thread entry point: grabs the key-pair manager and starts the key-pair request. */
+    private static void beginAuth() {
+        if (!authInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long wait = lastAuthAttemptAt + MIN_REAUTH_INTERVAL_MS - now;
+        if (wait > 0L) {
+            authInFlight.set(false);
+            scheduleAuthOnClientThread(wait);
+            return;
+        }
+        lastAuthAttemptAt = now;
 
-                    if (publicKeyData.hasExpired()) {
-                        CollectionsTracker.LOGGER.warn("[CollectionsTracker] Mojang public key has expired; skipping proxy auth");
-                        scheduleRetry();
-                        return;
-                    }
-
-                    // Player UUID (no dashes)
-                    String playerUuid = "";
-                    if (minecraft.getUser() != null && minecraft.getUser().getProfileId() != null) {
-                        playerUuid = minecraft.getUser().getProfileId().toString().replace("-", "").toLowerCase(Locale.ROOT);
-                    }
-
-                    // Public key bytes
-                    byte[] publicKeyBytes = publicKeyData.key().getEncoded();
-                    String publicKeyB64 = Base64.getMimeEncoder().encodeToString(publicKeyBytes);
-
-                    // Public key signature
-                    byte[] sigBytes = publicKeyData.keySignature();
-                    String sigB64 = Base64.getEncoder().encodeToString(sigBytes);
-
-                    // Key expiry
-                    Instant expiresAtInstant = publicKeyData.expiresAt();
-                    long expiresAtMillis = expiresAtInstant.toEpochMilli();
-
-                    // Random challenge bytes
-                    byte[] randomBytes = new byte[16];
-                    RANDOM.nextBytes(randomBytes);
-                    String originalB64 = Base64.getEncoder().encodeToString(randomBytes);
-
-                    // Sign the random bytes with the private key
-                    Signature signer = Signature.getInstance("SHA256withRSA");
-                    signer.initSign(keyPair.privateKey());
-                    signer.update(randomBytes);
-                    byte[] signedBytes = signer.sign();
-                    String signedB64 = Base64.getEncoder().encodeToString(signedBytes);
-
-                    // Build JSON payload
-                    JsonObject keyPairObj = new JsonObject();
-                    keyPairObj.addProperty("uuid", playerUuid);
-                    keyPairObj.addProperty("publicKey", publicKeyB64);
-                    keyPairObj.addProperty("publicKeySignature", sigB64);
-                    keyPairObj.addProperty("expiresAt", expiresAtMillis);
-
-                    JsonObject signedDataObj = new JsonObject();
-                    signedDataObj.addProperty("original", originalB64);
-                    signedDataObj.addProperty("signed", signedB64);
-
-                    JsonObject payload = new JsonObject();
-                    payload.add("keyPair", keyPairObj);
-                    payload.add("signedData", signedDataObj);
-                    payload.addProperty("mod", MOD_ID);
-                    payload.addProperty("minecraftVersion", SharedConstants.getCurrentVersion().name());
-                    payload.addProperty("modVersion", MOD_VERSION);
-
-                    String body = payload.toString();
-
-                    HttpRequest request = HttpRequest.newBuilder(URI.create(AUTH_URL))
-                            .timeout(Duration.ofSeconds(20))
-                            .header("Content-Type", "application/json")
-                            .header("Accept", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                            .build();
-
-                    HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-                            .thenAcceptAsync(ApiAuthentication::handleAuthResponse, SCHEDULER);
-
-                } catch (Exception exception) {
-                    CollectionsTracker.LOGGER.warn("[CollectionsTracker] Failed to build Mojang auth payload", exception);
-                    scheduleRetry();
-                }
-            }, SCHEDULER);
+        Minecraft minecraft = Minecraft.getInstance();
+        UUID playerId = minecraft.getUser() == null ? null : minecraft.getUser().getProfileId();
+        if (playerId == null) {
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker] Player UUID is unavailable; skipping Mojang proxy auth");
+            scheduleRetry();
+            return;
+        }
+        ProfileKeyPairManager keyPairManager = minecraft.getProfileKeyPairManager();
+        if (keyPairManager == null) {
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker] Mojang profile key manager is unavailable");
+            scheduleRetry();
+            return;
+        }
+        try {
+            keyPairManager.prepareKeyPair().whenCompleteAsync(
+                    (optional, throwable) -> handleKeyPair(playerId, optional, throwable),
+                    SCHEDULER);
         } catch (Exception exception) {
-            CollectionsTracker.LOGGER.warn("[CollectionsTracker] Failed to start Mojang auth", exception);
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker] Failed to start Mojang key-pair fetch", exception);
             scheduleRetry();
         }
     }
 
-    private static void handleAuthResponse(HttpResponse<String> response) {
+    private static void handleKeyPair(UUID playerId, Optional<ProfileKeyPair> optional, Throwable throwable) {
+        if (throwable != null) {
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker] Failed to fetch Mojang key pair", throwable);
+            scheduleRetry();
+            return;
+        }
+        if (optional == null || optional.isEmpty()) {
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker] No Mojang key pair available (offline mode?)");
+            scheduleRetry();
+            return;
+        }
+        try {
+            ProfileKeyPair keyPair = optional.get();
+            var publicKeyData = keyPair.publicKey().data();
+
+            if (publicKeyData.hasExpired()) {
+                CollectionsTracker.LOGGER.warn("[CollectionsTracker] Mojang public key has expired; skipping proxy auth");
+                scheduleRetry();
+                return;
+            }
+
+            byte[] publicKeyBytes = publicKeyData.key().getEncoded();
+            String publicKeyB64 = Base64.getMimeEncoder().encodeToString(publicKeyBytes);
+            String sigB64 = Base64.getEncoder().encodeToString(publicKeyData.keySignature());
+            Instant expiresAtInstant = publicKeyData.expiresAt();
+            long expiresAtMillis = expiresAtInstant.toEpochMilli();
+
+            byte[] randomBytes = new byte[16];
+            RANDOM.nextBytes(randomBytes);
+            String originalB64 = Base64.getEncoder().encodeToString(randomBytes);
+
+            Signature signer = Signature.getInstance("SHA256withRSA");
+            signer.initSign(keyPair.privateKey());
+            signer.update(randomBytes);
+            String signedB64 = Base64.getEncoder().encodeToString(signer.sign());
+
+            // The hysky.de auth endpoint follows Skyblocker's payload format: the UUID is the
+            // dashed UUID string produced by UUIDUtil.STRING_CODEC (UUID.toString()).
+            JsonObject keyPairObj = new JsonObject();
+            keyPairObj.addProperty("uuid", playerId.toString());
+            keyPairObj.addProperty("publicKey", publicKeyB64);
+            keyPairObj.addProperty("publicKeySignature", sigB64);
+            keyPairObj.addProperty("expiresAt", expiresAtMillis);
+
+            JsonObject signedDataObj = new JsonObject();
+            signedDataObj.addProperty("original", originalB64);
+            signedDataObj.addProperty("signed", signedB64);
+
+            JsonObject payload = new JsonObject();
+            payload.add("keyPair", keyPairObj);
+            payload.add("signedData", signedDataObj);
+            payload.addProperty("mod", MOD_ID);
+            payload.addProperty("minecraftVersion", SharedConstants.getCurrentVersion().name());
+            payload.addProperty("modVersion", MOD_VERSION);
+
+            HttpRequest request = HttpRequest.newBuilder(URI.create(AUTH_URL))
+                    .timeout(Duration.ofSeconds(20))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))
+                    .build();
+
+            HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+                    .whenCompleteAsync((response, error) -> handleAuthResponse(response, error), SCHEDULER);
+        } catch (Exception exception) {
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker] Failed to build or send Mojang auth request", exception);
+            scheduleRetry();
+        }
+    }
+
+    private static void handleAuthResponse(HttpResponse<String> response, Throwable throwable) {
+        if (throwable != null) {
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker] Mojang proxy auth request failed", throwable);
+            scheduleRetry();
+            return;
+        }
         try {
             int status = response.statusCode();
             String body = response.body() == null ? "" : response.body();
@@ -189,31 +251,25 @@ public final class ApiAuthentication {
             long expiresAt = root.get("expiresAt").getAsLong();
 
             token = newToken;
+            tokenExpiresAtMs = expiresAt;
+            authInFlight.set(false);
             CollectionsTracker.LOGGER.info("[CollectionsTracker] Mojang proxy auth succeeded");
 
-            // Schedule refresh 5 minutes before expiry
-            long lifetimeMs = expiresAt - issuedAt;
+            // Refresh 5 minutes before expiry (at least one minute from now).
+            long lifetimeMs = Math.max(0L, expiresAt - issuedAt);
             long delayMs = lifetimeMs - (5L * 60L * 1000L);
             if (delayMs < 60_000L) {
                 delayMs = 60_000L;
             }
-            SCHEDULER.schedule(ApiAuthentication::refresh, delayMs, TimeUnit.MILLISECONDS);
+            scheduleAuthOnClientThread(delayMs);
         } catch (Exception exception) {
             CollectionsTracker.LOGGER.warn("[CollectionsTracker] Failed to parse Mojang auth response", exception);
             scheduleRetry();
         }
     }
 
-    private static void refresh() {
-        // Reset initCalled so authenticate() can run again
-        initCalled = false;
-        authenticate();
-    }
-
     private static void scheduleRetry() {
-        SCHEDULER.schedule(() -> {
-            initCalled = false;
-            authenticate();
-        }, RETRY_DELAY_SECONDS, TimeUnit.SECONDS);
+        authInFlight.set(false);
+        scheduleAuthOnClientThread(RETRY_DELAY_MS);
     }
 }

@@ -58,7 +58,7 @@ public final class SkyBlockApiClient {
         return HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .handle((response, throwable) -> {
                     if (throwable != null) {
-                        return Result.<CollectionCatalog>failure(networkError(throwable));
+                        return Result.<CollectionCatalog>failure(networkError(throwable, false));
                     }
                     try {
                         if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -87,11 +87,13 @@ public final class SkyBlockApiClient {
         if (playerId == null) {
             return CompletableFuture.completedFuture(Result.failure("Player UUID is not available yet."));
         }
-        String token = ApiAuthentication.getToken();
+        final boolean viaProxy;
         HttpRequest request;
         try {
             String encoded = URLEncoder.encode(playerId.toString().replace("-", ""), StandardCharsets.UTF_8);
+            String token = apiKey != null && !apiKey.isBlank() ? null : ApiAuthentication.getToken();
             if (token != null) {
+                viaProxy = true;
                 request = HttpRequest.newBuilder(URI.create(PROXY_BASE + "skyblock/profiles?uuid=" + encoded))
                         .timeout(Duration.ofSeconds(20))
                         .header("User-Agent", USER_AGENT)
@@ -100,6 +102,7 @@ public final class SkyBlockApiClient {
                         .GET()
                         .build();
             } else if (apiKey != null && !apiKey.isBlank()) {
+                viaProxy = false;
                 request = HttpRequest.newBuilder(URI.create(PROFILES_URL + encoded))
                         .timeout(Duration.ofSeconds(20))
                         .header("User-Agent", USER_AGENT)
@@ -116,7 +119,7 @@ public final class SkyBlockApiClient {
         return HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .handle((response, throwable) -> {
                     if (throwable != null) {
-                        return Result.<SkyBlockProfiles>failure(networkError(throwable));
+                        return Result.<SkyBlockProfiles>failure(networkError(throwable, viaProxy));
                     }
                     int status = response.statusCode();
                     String body = response.body() == null ? "" : response.body();
@@ -131,12 +134,18 @@ public final class SkyBlockApiClient {
                     }
                     if (status == 403 || status == 401) {
                         String cause = root == null ? "" : errorCause(root, "");
+                        if (viaProxy) {
+                            ApiAuthentication.invalidate();
+                            return Result.failure(cause.isBlank()
+                                    ? "Proxy session rejected (HTTP " + status + "). Re-authenticating..."
+                                    : cause + " (HTTP " + status + "); re-authenticating...");
+                        }
                         return Result.failure(cause.isBlank()
                                 ? "Hypixel rejected the API key (HTTP " + status + ")."
                                 : cause + " (HTTP " + status + ")");
                     }
                     if (status == 429) {
-                        return Result.failure("Hypixel rate limit reached. Retrying shortly.");
+                        return Result.failure((viaProxy ? "Proxy" : "Hypixel") + " rate limit reached. Retrying shortly.");
                     }
                     if (status < 200 || status >= 300) {
                         String cause = root == null ? "" : errorCause(root, "");
@@ -161,15 +170,16 @@ public final class SkyBlockApiClient {
                 });
     }
 
-    private static String networkError(Throwable throwable) {
+    private static String networkError(Throwable throwable, boolean viaProxy) {
         Throwable cause = throwable;
         while (cause.getCause() != null && cause.getCause() != cause) {
             cause = cause.getCause();
         }
         String name = cause.getClass().getSimpleName();
         String message = cause.getMessage();
+        String destination = viaProxy ? "proxy" : "Hypixel";
         if (name.contains("Timeout")) {
-            return "Request to Hypixel timed out. Retrying shortly.";
+            return "Request to " + destination + " timed out. Retrying shortly.";
         }
         return "Network error (" + name + ")" + (message == null || message.isBlank() ? "." : ": " + message);
     }

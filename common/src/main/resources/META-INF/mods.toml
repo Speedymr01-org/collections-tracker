@@ -1,14 +1,14 @@
 modLoader="javafml"
 loaderVersion="${forge_loader_version}"
 license="${mod_license}"
-issueTrackerURL="https://github.com/Speedymr01/collections-tracker/issues"
+issueTrackerURL="https://github.com/Speedymr01-org/collections-tracker/issues"
 clientSideOnly=true
 
 [[mods]]
 modId="${mod_id}"
 version="${mod_version}+${minecraft_version}"
 displayName="${mod_name}"
-displayURL="https://github.com/Speedymr01/collections-tracker"
+displayURL="https://github.com/Speedymr01-org/collections-tracker"
 logoFile="assets/collectionstracker/icon.png"
 authors="${mod_authors}"
 description='''${mod_description}'''
