@@ -18,10 +18,15 @@
 .PARAMETER Clean
     Stop Gradle daemons and remove build outputs and dist/ before building.
 
+.PARAMETER Retries
+    Number of extra attempts for each loader/Minecraft version if the Gradle build fails.
+    Useful for transient network timeouts in the Forge mavenizer during CI builds.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\build.ps1
     powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target fabric -McVersion 26.3
     powershell -ExecutionPolicy Bypass -File .\build.ps1 -Clean
+    powershell -ExecutionPolicy Bypass -File .\build.ps1 -Target forge -Retries 2
 #>
 [CmdletBinding()]
 param(
@@ -29,7 +34,9 @@ param(
     [string]$Target = 'all',
     [ValidateSet('all', '26.2', '26.3')]
     [string]$McVersion = 'all',
-    [switch]$Clean
+    [switch]$Clean,
+    [ValidateRange(0, 10)]
+    [int]$Retries = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -153,9 +160,20 @@ $results = New-Object System.Collections.Generic.List[object]
 foreach ($version in $versions) {
     foreach ($loader in $loaders) {
         Write-Step "Building $loader for Minecraft $version (Gradle task :${loader}:build -Pmc_version=$version)"
-        & $gradlew ":${loader}:build" "-Pmc_version=${version}" --console=plain --no-watch-fs
-        if ($LASTEXITCODE -ne 0) {
-            throw "Gradle build failed for $loader on Minecraft $version with exit code $LASTEXITCODE."
+        $maxAttempts = 1 + $Retries
+        for ($attempt = 1; ; $attempt++) {
+            # --configure-on-demand keeps a Fabric build from configuring :forge (and
+            # running its mavenizer decompile step) when the Forge cache is cold.
+            & $gradlew ":${loader}:build" "-Pmc_version=${version}" --configure-on-demand --console=plain --no-watch-fs
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -eq 0) {
+                break
+            }
+            if ($attempt -ge $maxAttempts) {
+                throw "Gradle build failed for $loader on Minecraft $version with exit code $exitCode after $attempt attempt(s)."
+            }
+            Write-Warning "Gradle build failed for $loader on Minecraft $version (attempt $attempt of $maxAttempts, exit code $exitCode). Retrying..."
+            Start-Sleep -Seconds 10
         }
         $libs = Join-Path $root "$loader\build\$version\libs"
         if (-not (Test-Path -LiteralPath $libs)) {

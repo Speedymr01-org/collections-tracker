@@ -35,10 +35,10 @@ jobs:
           restore-keys: gradle-fabric-
 
       - name: Build Fabric 26.2
-        run: pwsh ./build.ps1 -Target fabric -McVersion 26.2
+        run: pwsh ./build.ps1 -Target fabric -McVersion 26.2 -Retries 2
 
       - name: Build Fabric 26.3
-        run: pwsh ./build.ps1 -Target fabric -McVersion 26.3
+        run: pwsh ./build.ps1 -Target fabric -McVersion 26.3 -Retries 2
 
       - name: Upload Fabric artifacts
         uses: actions/upload-artifact@v6
@@ -49,7 +49,9 @@ jobs:
 
   # ── Forge ──────────────────────────────────────────────────────────────────
   # Forge mavenizer downloads from maven.minecraftforge.net which times out
-  # frequently. We retry the whole job up to 3 times and cache aggressively.
+  # frequently (5 s connect/read timeout inside Forge's download code). We retry
+  # each version inside build.ps1 (-Retries 2) and the whole job up to 3 times,
+  # and cache aggressively.
   build-forge:
     runs-on: windows-latest
     strategy:
@@ -78,10 +80,10 @@ jobs:
           restore-keys: gradle-forge-
 
       - name: Build Forge 26.2
-        run: pwsh ./build.ps1 -Target forge -McVersion 26.2
+        run: pwsh ./build.ps1 -Target forge -McVersion 26.2 -Retries 2
 
       - name: Build Forge 26.3
-        run: pwsh ./build.ps1 -Target forge -McVersion 26.3
+        run: pwsh ./build.ps1 -Target forge -McVersion 26.3 -Retries 2
 
       - name: Upload Forge artifacts
         uses: actions/upload-artifact@v6
