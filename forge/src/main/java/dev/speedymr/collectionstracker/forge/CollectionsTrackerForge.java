@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraftforge.client.event.AddGuiOverlayLayersEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.SystemMessageReceivedEvent;
 import net.minecraftforge.client.gui.overlay.ForgeLayeredDraw;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -26,5 +27,7 @@ public final class CollectionsTrackerForge {
         });
         AddGuiOverlayLayersEvent.BUS.addListener(event ->
                 event.getLayeredDraw().addAbove(ForgeLayeredDraw.CHAT_OVERLAY, HUD_LAYER, HudRenderer::extract));
+        SystemMessageReceivedEvent.BUS.addListener(event ->
+                CollectionTrackerClient.get().onGameMessage(event.getMessage(), event.isOverlay()));
     }
 }

@@ -12,7 +12,8 @@ Press **Backspace** in-game to open the overlay — browse every SkyBlock collec
 - **Searchable, category-filtered collection list** with a detail card per collection showing tier badge, current amount vs. next target, and a gradient progress bar
 - **Four themes** — Aurora, Ember, Violet, Mint
 - **HUD customisation** — scale, opacity, position (draggable preview), toggle individual widgets, persistent or screen-only mode
-- **Data & Sync tab** — connection status, Refresh now, profile switcher, co-op mode, poll interval and rate window controls
+- **Data & Sync tab** — connection status, Refresh now, profile switcher, co-op mode, live local tracking toggle, API sync interval and rate window controls
+- **Compact HUD with custom bundled font** — Barlow Semi Condensed SemiBold (SIL OFL) instead of the vanilla Minecraft font; auto-compacts on small resolutions
 
 ### Persistent HUD
 Tracks and displays — all configurable:
@@ -29,6 +30,7 @@ Tracks and displays — all configurable:
 - Pulls the public Hypixel collection catalog with a bundled snapshot fallback, refreshed every 6 hours
 - Player profile data fetched automatically via Mojang key-pair authentication and the hysky.de Hypixel proxy
 - **Co-op mode** — sums collection totals across all profile members
+- **Live local tracking** — inventory and `[Sacks]` / collection chat gains are counted between API polls (post-fortune drops already include fortune) and reconciled with each API sync
 - **Demo mode** — simulates live progress so you can try the HUD offline
 
 ---
@@ -48,7 +50,7 @@ Tracks and displays — all configurable:
 | 26.2 | 0.161.2+26.2 | 26.2-65.1.11 |
 | 26.3 | 0.170.0+26.3 | 26.3-66.1.14 |
 
-Install the jar whose filename matches your Minecraft version (e.g. `collectionstracker-fabric-0.0.6+26.3.jar`).
+Install the jar whose filename matches your Minecraft version (e.g. `collectionstracker-fabric-0.0.7+26.3.jar`).
 
 ---
 

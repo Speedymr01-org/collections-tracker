@@ -9,10 +9,12 @@ import dev.speedymr.collectionstracker.data.CollectionCatalog.CollectionDef;
 import dev.speedymr.collectionstracker.data.SkyBlockApiClient;
 import dev.speedymr.collectionstracker.data.SkyBlockProfiles;
 import dev.speedymr.collectionstracker.logic.TrackerEngine;
+import dev.speedymr.collectionstracker.tracking.LocalCollectionTracker;
 import dev.speedymr.collectionstracker.ui.TrackerScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 
@@ -53,6 +55,7 @@ public final class CollectionTrackerClient {
     private static final CollectionTrackerClient INSTANCE = new CollectionTrackerClient();
 
     private final TrackerEngine engine = new TrackerEngine();
+    private final LocalCollectionTracker localTracker = new LocalCollectionTracker();
     private final ConcurrentLinkedQueue<Runnable> pending = new ConcurrentLinkedQueue<>();
     private final Map<String, Long> demoAmounts = new LinkedHashMap<>();
 
@@ -106,6 +109,7 @@ public final class CollectionTrackerClient {
         if (bundledCatalog.isEmpty()) {
             CollectionsTracker.LOGGER.warn("Bundled collection snapshot is missing or unreadable");
         }
+        localTracker.updateCatalog(catalog);
         nextCatalogPollAt = 0L;
         nextProfilePollAt = 0L;
     }
@@ -214,7 +218,32 @@ public final class CollectionTrackerClient {
             return 0L;
         }
         Long amount = activeCollections.get(collectionId);
-        return amount == null ? 0L : amount;
+        long base = amount == null ? 0L : amount;
+        if (config.demoMode || !config.liveTracking) {
+            return base;
+        }
+        return Math.max(0L, base + localTracker.delta(collectionId));
+    }
+
+    /** Locally tracked (not yet reconciled) gain for a collection since the last API sync. */
+    public long localDeltaFor(String collectionId) {
+        return config.demoMode || !config.liveTracking ? 0L : localTracker.delta(collectionId);
+    }
+
+    /** Receives system chat and action-bar messages from the loader event hooks. */
+    public void onGameMessage(Component message, boolean overlay) {
+        if (message == null) {
+            return;
+        }
+        pending.offer(() -> {
+            if (!config.demoMode && config.liveTracking) {
+                localTracker.onMessage(message, overlay, System.currentTimeMillis());
+            }
+        });
+    }
+
+    public void resetLocalTracking() {
+        localTracker.resetAll();
     }
 
     /** Opens the interactive overlay when the Backspace key mapping is pressed. */
@@ -228,6 +257,11 @@ public final class CollectionTrackerClient {
         }
 
         updatePlayerContext(minecraft);
+        if (!config.demoMode && config.liveTracking && onSkyBlock && minecraft.player != null) {
+            localTracker.tick(minecraft, now);
+        } else {
+            localTracker.resetSnapshot();
+        }
         if (catalog.isEmpty() && !catalogLoading) {
             refreshCatalog(minecraft, false);
         } else if (!catalogLoading && (nextCatalogPollAt == 0L || now >= nextCatalogPollAt)) {
@@ -346,6 +380,7 @@ public final class CollectionTrackerClient {
         activeProfile = null;
         activeCollections = Map.of();
         engine.clear();
+        localTracker.resetAll();
     }
 
     // ------------------------------------------------------------------
@@ -379,6 +414,7 @@ public final class CollectionTrackerClient {
             if (result != null && result.ok()) {
                 CollectionCatalog live = result.value();
                 catalog = live;
+                localTracker.updateCatalog(catalog);
                 catalogSource = "Live Hypixel catalog";
                 catalogError = "";
                 lastCatalogSuccessAt = now;
@@ -430,6 +466,7 @@ public final class CollectionTrackerClient {
         profileRequestSeq++;
         profileLoading = false;
         lastError = null;
+        localTracker.resetAll();
         if (enabled) {
             forcePoll = false;
             demoLastTickAt = 0L;
@@ -499,6 +536,9 @@ public final class CollectionTrackerClient {
     public void configChanged() {
         config.sanitize();
         ensureSelectionValid(false);
+        if (!config.liveTracking || config.demoMode) {
+            localTracker.resetAll();
+        }
         saveConfig();
         if (config.demoMode) {
             ensureDemoAmounts();
@@ -549,11 +589,16 @@ public final class CollectionTrackerClient {
                 applyProfileFailure("No SkyBlock profiles found for this account.", done);
                 return;
             }
+            String previousProfileId = activeProfile == null ? "" : activeProfile.profileId();
+            Map<String, Long> previousApi = activeCollections;
             profiles = fetched;
             lastError = null;
             lastProfileSuccessAt = done;
             nextProfilePollAt = done + config.pollIntervalSeconds * 1000L;
             refreshDerived();
+            String freshProfileId = activeProfile == null ? "" : activeProfile.profileId();
+            boolean sameProfile = !previousProfileId.isEmpty() && previousProfileId.equals(freshProfileId);
+            localTracker.reconcile(previousApi, activeCollections, sameProfile, config.demoMode);
             syncEngine(done);
             updateApiStatus(minecraft, done);
         }));
@@ -684,7 +729,7 @@ public final class CollectionTrackerClient {
             engine.clear();
             return;
         }
-        long amount = activeCollections.getOrDefault(def.id(), 0L);
+        long amount = amountFor(def.id());
         engine.configure(def, def.id(), activeProfile.profileId(), config.coopMode, config.rateWindowSeconds);
         engine.observe(amount, now);
     }

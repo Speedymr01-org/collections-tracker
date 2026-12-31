@@ -18,7 +18,7 @@ import java.util.concurrent.CompletableFuture;
 public final class SkyBlockApiClient {
     public static final String CATALOG_URL = "https://api.hypixel.net/v2/resources/skyblock/collections";
     private static final String PROXY_BASE = "https://hysky.de/api/hypixel/v2/";
-    private static final String USER_AGENT = "CollectionsTracker/0.0.6 (+https://github.com/Speedymr01-org/collections-tracker)";
+    private static final String USER_AGENT = "CollectionsTracker/0.0.7 (+https://github.com/Speedymr01-org/collections-tracker)";
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))

@@ -13,7 +13,6 @@ import dev.speedymr.collectionstracker.ui.Themes.Palette;
 import dev.speedymr.collectionstracker.util.Format;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -65,7 +64,8 @@ public final class TrackerScreen extends Screen {
     private final CollectionTrackerClient client = CollectionTrackerClient.get();
     private final List<Region> regions = new ArrayList<>();
 
-    private EditBox searchBox;
+    private boolean searchFocused;
+    private String searchText = "";
     private int tab;
     private String searchQuery = "";
     private int categoryIndex = -1;
@@ -88,21 +88,12 @@ public final class TrackerScreen extends Screen {
     }
 
     // ------------------------------------------------------------------
-    // Widgets and coordinate transform
+    // Coordinate transform and custom search field
     // ------------------------------------------------------------------
 
-    @Override
-    protected void init() {
-        searchBox = new EditBox(this.font, 0, 0, 100, 16, Component.literal("Search collections"));
-        searchBox.setHint(Component.literal("Search collections..."));
-        searchBox.setMaxLength(48);
-        searchBox.setValue(searchQuery);
-        searchBox.setResponder(value -> {
-            searchQuery = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
-            listScroll = 0;
-        });
-        searchBox.setVisible(false);
-        addRenderableWidget(searchBox);
+    private void applySearch() {
+        searchQuery = searchText == null ? "" : searchText.trim().toLowerCase(Locale.ROOT);
+        listScroll = 0;
     }
 
     private float uiScale() {
@@ -123,27 +114,6 @@ public final class TrackerScreen extends Screen {
 
     private double toVirtualY(double mouseY) {
         return (mouseY - originY()) / uiScale();
-    }
-
-    private void syncWidgets() {
-        float scale = uiScale();
-        float ox = originX();
-        float oy = originY();
-        layoutEdit(searchBox, LIST_X, 78, 210, 18, tab == 0, ox, oy, scale);
-    }
-
-    private static void layoutEdit(EditBox box, int vx, int vy, int vw, int vh, boolean visible, float ox, float oy, float scale) {
-        if (box == null) {
-            return;
-        }
-        if (!visible && box.isFocused()) {
-            box.setFocused(false);
-        }
-        box.visible = visible;
-        box.setX(Math.round(ox + vx * scale));
-        box.setY(Math.round(oy + vy * scale));
-        box.setWidth(Math.max(40, Math.round(vw * scale)));
-        box.setHeight(Math.max(12, Math.round(vh * scale)));
     }
 
     // ------------------------------------------------------------------
@@ -184,7 +154,6 @@ public final class TrackerScreen extends Screen {
         drawFooter(graphics, palette);
 
         pose.popMatrix();
-        syncWidgets();
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -206,22 +175,22 @@ public final class TrackerScreen extends Screen {
         g.fill(24, 17, 27, 27, p.accent());
         g.fill(28, 13, 31, 27, p.accentSecondary());
 
-        g.text(font, "Collections Tracker", 46, 9, p.text(), true);
-        g.text(font, "Hypixel SkyBlock collection analytics", 46, 21, p.textMuted(), true);
+        Text.draw(g, font, "Collections Tracker", 46, 9, p.text(), true);
+        Text.draw(g, font, "Hypixel SkyBlock collection analytics", 46, 21, p.textMuted(), true);
 
         TrackerConfig config = client.config();
         String status = statusTitle(client.status());
         int statusColor = statusTint(client.status(), p);
-        int pillW = font.width(status) + 20;
+        int pillW = Text.width(font, status) + 20;
         int pillX = VW - 14 - pillW;
         HudRenderer.roundRect(g, pillX, 9, pillW, 16, HudRenderer.withAlpha(p.panelAlt(), 0.95));
         g.fill(pillX + 7, 15, pillX + 12, 20, statusColor);
-        g.text(font, status, pillX + 16, 13, statusColor, true);
+        Text.draw(g, font, status, pillX + 16, 13, statusColor, true);
 
         String profile = config.demoMode ? "Demo mode" : client.profileLabel();
         if (profile != null && !profile.isBlank()) {
             profile = HudRenderer.trim(font, profile, 180);
-            g.text(font, profile, VW - 14 - font.width(profile), 27, p.textMuted(), true);
+            Text.draw(g, font, profile, VW - 14 - Text.width(font, profile), 27, p.textMuted(), true);
         }
     }
 
@@ -248,9 +217,9 @@ public final class TrackerScreen extends Screen {
 
     private void drawFooter(GuiGraphicsExtractor g, Palette p) {
         g.fill(14, FOOTER_Y, VW - 14, FOOTER_Y + 1, HudRenderer.withAlpha(p.border(), 0.85));
-        g.text(font, "Backspace / Esc closes - changes save automatically", 14, FOOTER_Y + 6, p.textMuted(), true);
-        String right = "v0.0.6 - CC BY-SA 4.0";
-        g.text(font, right, VW - 14 - font.width(right), FOOTER_Y + 6, p.textMuted(), true);
+        Text.draw(g, font, "Backspace / Esc closes - changes save automatically", 14, FOOTER_Y + 6, p.textMuted(), true);
+        String right = "v0.0.7 - CC BY-SA 4.0";
+        Text.draw(g, font, right, VW - 14 - Text.width(font, right), FOOTER_Y + 6, p.textMuted(), true);
     }
 
     // ------------------------------------------------------------------
@@ -267,13 +236,24 @@ public final class TrackerScreen extends Screen {
             categoryIndex = -1;
         }
 
+        // Search field (drawn with the bundled font; input handled in key/char callbacks)
+        int searchW = 210;
+        HudRenderer.roundRect(g, LIST_X, 78, searchW, 18, HudRenderer.withAlpha(p.panelAlt(), 0.92));
+        frame(g, LIST_X, 78, searchW, 18, searchFocused ? p.accent() : HudRenderer.withAlpha(p.border(), 0.95));
+        if (searchText.isEmpty()) {
+            Text.draw(g, font, "Search collections...", LIST_X + 7, 83, HudRenderer.withAlpha(p.textMuted(), 0.8), false);
+        } else {
+            boolean caret = searchFocused && (System.currentTimeMillis() / 500L) % 2L == 0L;
+            Text.draw(g, font, Text.trim(font, searchText + (caret ? "_" : ""), searchW - 14), LIST_X + 7, 83, p.text(), false);
+        }
+
         // Category cycle row
         String categoryLabel = categoryIndex < 0 ? "All categories" : categories.get(categoryIndex).name()
                 + " (" + categories.get(categoryIndex).items().size() + ")";
         arrowButton(g, p, 22, 101, "<", "cat:prev", mx, my);
         arrowButton(g, p, 212, 101, ">", "cat:next", mx, my);
         int labelMax = 150;
-        g.text(font, HudRenderer.trim(font, categoryLabel, labelMax), 22 + 10 + (168 - font.width(HudRenderer.trim(font, categoryLabel, labelMax))) / 2,
+        Text.draw(g, font, HudRenderer.trim(font, categoryLabel, labelMax), 22 + 10 + (168 - Text.width(font, HudRenderer.trim(font, categoryLabel, labelMax))) / 2,
                 105, p.text(), true);
 
         List<CollectionDef> filtered = filteredCollections(catalog, categories);
@@ -291,7 +271,7 @@ public final class TrackerScreen extends Screen {
         listScroll = Math.max(0, Math.min(maxScroll, listScroll));
 
         if (filtered.isEmpty()) {
-            g.text(font, "No collections match your filters.", 22 + 8, LIST_Y + 20, p.textMuted(), true);
+            Text.draw(g, font, "No collections match your filters.", 22 + 8, LIST_Y + 20, p.textMuted(), true);
         }
         String selectedId = client.selectedCollectionId();
         for (int row = 0; row < VISIBLE_ROWS; row++) {
@@ -311,9 +291,9 @@ public final class TrackerScreen extends Screen {
             }
             g.fill(LIST_X + 8, ry + 8, LIST_X + 11, ry + 11, selected ? p.accent() : p.textMuted());
             String amount = Format.compact(client.amountFor(def.id()));
-            g.text(font, amount, LIST_X + LIST_W - 7 - font.width(amount), ry + 6, selected ? p.accent() : p.textMuted(), true);
-            int nameWidth = LIST_W - 14 - 14 - font.width(amount);
-            g.text(font, HudRenderer.trim(font, def.name(), nameWidth), LIST_X + 16, ry + 6, p.text(), true);
+            Text.draw(g, font, amount, LIST_X + LIST_W - 7 - Text.width(font, amount), ry + 6, selected ? p.accent() : p.textMuted(), true);
+            int nameWidth = LIST_W - 14 - 14 - Text.width(font, amount);
+            Text.draw(g, font, HudRenderer.trim(font, def.name(), nameWidth), LIST_X + 16, ry + 6, p.text(), true);
             addRegion("collection:" + def.id(), LIST_X, ry, LIST_W, ROW_H);
         }
 
@@ -327,8 +307,8 @@ public final class TrackerScreen extends Screen {
 
         String count = (filtered.size() == catalog.collections().size() ? filtered.size() + " collections"
                 : filtered.size() + " of " + catalog.collections().size() + " collections");
-        g.text(font, count, 22, 302, p.textMuted(), true);
-        g.text(font, "Click a row to track", 22 + 208 - font.width("Click a row to track"), 302,
+        Text.draw(g, font, count, 22, 302, p.textMuted(), true);
+        Text.draw(g, font, "Click a row to track", 22 + 208 - Text.width(font, "Click a row to track"), 302,
                 HudRenderer.withAlpha(p.textMuted(), 0.75), true);
 
         drawCollectionDetail(g, p, catalog, selectedId);
@@ -352,7 +332,7 @@ public final class TrackerScreen extends Screen {
     private void drawCollectionDetail(GuiGraphicsExtractor g, Palette p, CollectionCatalog catalog, String selectedId) {
         CollectionDef def = catalog.find(selectedId);
         if (def == null) {
-            g.text(font, "No collection selected.", 262, 84, p.textMuted(), true);
+            Text.draw(g, font, "No collection selected.", 262, 84, p.textMuted(), true);
             return;
         }
         long value = client.amountFor(def.id());
@@ -364,20 +344,20 @@ public final class TrackerScreen extends Screen {
 
         // Name and tier badge
         String tierLabel = maxed ? "MAXED" : Format.tier(def.tierReached(value)).toUpperCase(Locale.ROOT);
-        int badgeW = font.width(tierLabel) + 12;
+        int badgeW = Text.width(font, tierLabel) + 12;
         int badgeColor = maxed ? p.positive() : p.accent();
         HudRenderer.roundRect(g, right - badgeW, 80, badgeW, 14, HudRenderer.withAlpha(badgeColor, 0.18));
-        g.text(font, tierLabel, right - badgeW + 6, 83, badgeColor, true);
-        g.text(font, HudRenderer.trim(font, def.name(), innerW - badgeW - 8), left, 83, p.text(), true);
-        g.text(font, def.categoryName().toUpperCase(Locale.ROOT) + " - " + def.id(), left, 96, p.textMuted(), true);
+        Text.draw(g, font, tierLabel, right - badgeW + 6, 83, badgeColor, true);
+        Text.draw(g, font, HudRenderer.trim(font, def.name(), innerW - badgeW - 8), left, 83, p.text(), true);
+        Text.draw(g, font, def.categoryName().toUpperCase(Locale.ROOT) + " - " + def.id(), left, 96, p.textMuted(), true);
 
         // Amount line
         String amountText = Format.number(value);
-        g.text(font, amountText, left, 109, p.text(), true);
+        Text.draw(g, font, amountText, left, 109, p.text(), true);
         String target = maxed ? "MAXED" : "/ " + Format.number(next.amountRequired());
-        g.text(font, target, left + font.width(amountText) + 4, 109, p.textMuted(), true);
+        Text.draw(g, font, target, left + Text.width(font, amountText) + 4, 109, p.textMuted(), true);
         String percent = Format.percent(def.progress(value));
-        g.text(font, percent, right - font.width(percent), 109, badgeColor, true);
+        Text.draw(g, font, percent, right - Text.width(font, percent), 109, badgeColor, true);
 
         // Progress bar
         int barY = 122;
@@ -396,8 +376,8 @@ public final class TrackerScreen extends Screen {
         long current = def.currentThreshold(value);
         String leftLabel = "Tier " + Format.roman(def.tierReached(value)) + " - " + Format.compact(current);
         String rightLabel = maxed ? "Max tier" : "Tier " + Format.roman(next.tier()) + " - " + Format.compact(next.amountRequired());
-        g.text(font, leftLabel, left, 131, p.textMuted(), true);
-        g.text(font, rightLabel, right - font.width(rightLabel), 131, p.textMuted(), true);
+        Text.draw(g, font, leftLabel, left, 131, p.textMuted(), true);
+        Text.draw(g, font, rightLabel, right - Text.width(font, rightLabel), 131, p.textMuted(), true);
 
         // Metric cards
         var engine = client.engine();
@@ -414,8 +394,8 @@ public final class TrackerScreen extends Screen {
             int cx = left + (i % 2) * (cardW + 4);
             int cy = 144 + (i / 2) * (cardH + 4);
             HudRenderer.roundRect(g, cx, cy, cardW, cardH, HudRenderer.withAlpha(p.panelAlt(), 0.9));
-            g.text(font, labels[i], cx + 6, cy + 4, p.textMuted(), true);
-            g.text(font, values[i], cx + 6, cy + 13, colors[i], true);
+            Text.draw(g, font, labels[i], cx + 6, cy + 4, p.textMuted(), true);
+            Text.draw(g, font, values[i], cx + 6, cy + 13, colors[i], true);
         }
 
         // Next tier unlocks
@@ -436,17 +416,17 @@ public final class TrackerScreen extends Screen {
                 lines.addAll(next.unlocks());
             }
         }
-        g.text(font, heading, left, 209, maxed ? p.positive() : p.accent(), true);
-        g.text(font, countText, right - font.width(countText), 209, p.textMuted(), true);
+        Text.draw(g, font, heading, left, 209, maxed ? p.positive() : p.accent(), true);
+        Text.draw(g, font, countText, right - Text.width(font, countText), 209, p.textMuted(), true);
         int y = 221;
         int maxLines = 8;
         for (int i = 0; i < Math.min(maxLines, lines.size()); i++) {
             String prefix = lines.get(i).startsWith("Total") || lines.get(i).startsWith("All ") ? "" : "- ";
-            g.text(font, HudRenderer.trim(font, prefix + lines.get(i), innerW - 2), left, y, p.text(), true);
+            Text.draw(g, font, HudRenderer.trim(font, prefix + lines.get(i), innerW - 2), left, y, p.text(), true);
             y += 10;
         }
         if (lines.size() > maxLines) {
-            g.text(font, "+" + (lines.size() - maxLines) + " more rewards", right - font.width("+" + (lines.size() - maxLines) + " more rewards"),
+            Text.draw(g, font, "+" + (lines.size() - maxLines) + " more rewards", right - Text.width(font, "+" + (lines.size() - maxLines) + " more rewards"),
                     y, p.textMuted(), true);
         }
     }
@@ -474,6 +454,7 @@ public final class TrackerScreen extends Screen {
         toggle(g, p, 22, 162, 96, "XP / min", config.showXpRate, "toggle:showXpRate", mx, my);
         toggle(g, p, 120, 162, 100, "Next reward", config.showNextReward, "toggle:showNextReward", mx, my);
         toggle(g, p, 22, 180, 96, "Sparkline", config.showSparkline, "toggle:showSparkline", mx, my);
+        toggle(g, p, 120, 180, 100, "Compact HUD", config.compactHud, "toggle:compact", mx, my);
 
         // Appearance
         sectionLabel(g, "APPEARANCE", 24, 202, p);
@@ -484,9 +465,9 @@ public final class TrackerScreen extends Screen {
         g.fill(54, 219, 59, 224, currentTheme.accent());
         g.fill(60, 219, 65, 224, currentTheme.accentSecondary());
         String themeText = "Theme: " + currentTheme.label();
-        g.text(font, themeText, 71, 217, p.text(), true);
+        Text.draw(g, font, themeText, 71, 217, p.text(), true);
 
-        float scaleFraction = (config.hudScale - 0.65F) / (1.6F - 0.65F);
+        float scaleFraction = (config.hudScale - 0.5F) / (1.6F - 0.5F);
         slider(g, p, HUD_X, HUD_SCALE_Y, HUD_W, "HUD scale", String.format(Locale.ROOT, "%.2fx", config.hudScale),
                 scaleFraction, "slider:hudScale", mx, my);
         float opacityFraction = (config.hudOpacity - 35) / (100.0F - 35.0F);
@@ -511,7 +492,7 @@ public final class TrackerScreen extends Screen {
                 HudRenderer.withAlpha(p.accentSecondary(), 0.12), HudRenderer.withAlpha(p.accentSecondary(), 0.0));
         g.fillGradient(PREVIEW_X, PREVIEW_Y, PREVIEW_X + PREVIEW_W, PREVIEW_Y + 20, 0x99000000, 0x00000000);
 
-        g.text(font, "LIVE PREVIEW - DRAG THE HUD TO MOVE IT", PREVIEW_X + 8, PREVIEW_Y + 6, p.textMuted(), true);
+        Text.draw(g, font, "LIVE PREVIEW - DRAG THE HUD TO MOVE IT", PREVIEW_X + 8, PREVIEW_Y + 6, p.textMuted(), true);
 
         PreviewLayout layout = previewLayout();
         // Faint framing around the draggable area
@@ -538,7 +519,7 @@ public final class TrackerScreen extends Screen {
             footer = "Position stored relative to the screen edges";
             footerColor = p.textMuted();
         }
-        g.text(font, HudRenderer.trim(font, footer, PREVIEW_W - 16), PREVIEW_X + 8, PREVIEW_Y + PREVIEW_H - 14, footerColor, true);
+        Text.draw(g, font, HudRenderer.trim(font, footer, PREVIEW_W - 16), PREVIEW_X + 8, PREVIEW_Y + PREVIEW_H - 14, footerColor, true);
 
         addRegion("hud:move", Math.round(layout.x()), Math.round(layout.y()),
                 Math.round(layout.width()), Math.round(layout.height()));
@@ -571,15 +552,16 @@ public final class TrackerScreen extends Screen {
         int tint = statusTint(status, p);
         HudRenderer.roundRect(g, 24, 78, 512, 34, HudRenderer.withAlpha(p.panelAlt(), 0.92));
         HudRenderer.roundRect(g, 32, 88, 8, 8, tint);
-        g.text(font, statusTitle(status), 46, 85, p.text(), true);
+        Text.draw(g, font, statusTitle(status), 46, 85, p.text(), true);
         String statusDetail = client.apiStatus();
-        g.text(font, HudRenderer.trim(font, statusDetail == null || statusDetail.isBlank() ? "No details yet." : statusDetail, 480),
+        Text.draw(g, font, HudRenderer.trim(font, statusDetail == null || statusDetail.isBlank() ? "No details yet." : statusDetail, 480),
                 46, 97, status == Status.ERROR ? p.danger() : p.textMuted(), true);
 
         // Connection
         sectionLabel(g, "CONNECTION", 24, 120, p);
         button(g, p, 436, 120, 100, 18, "Refresh now", "api:refresh", mx, my, false);
-        g.text(font, "Synced through the hysky.de proxy using Mojang key-pair authentication.",
+        toggle(g, p, 288, 121, 142, "Live local tracking", config.liveTracking, "toggle:live", mx, my);
+        Text.draw(g, font, HudRenderer.trim(font, "Synced via the hysky.de proxy with Mojang key-pair auth. Inventory and sack gains update live; the API reconciles periodically.", 500),
                 24, 143, p.textMuted(), true);
 
         // Profile
@@ -589,9 +571,9 @@ public final class TrackerScreen extends Screen {
         arrowButton(g, p, 254, 180, ">", "profile:next", mx, my);
         HudRenderer.roundRect(g, 46, 180, 206, 18, HudRenderer.withAlpha(p.panelAlt(), 0.9));
         String profileLabel = HudRenderer.trim(font, profileCycleLabel(), 194);
-        g.text(font, profileLabel, 46 + (206 - font.width(profileLabel)) / 2, 185, p.text(), true);
+        Text.draw(g, font, profileLabel, 46 + (206 - Text.width(font, profileLabel)) / 2, 185, p.text(), true);
         String activeLine = "Active: " + client.profileLabel() + " - " + activeModeLabel();
-        g.text(font, HudRenderer.trim(font, activeLine, 250), 24, 202, p.textMuted(), true);
+        Text.draw(g, font, HudRenderer.trim(font, activeLine, 250), 24, 202, p.textMuted(), true);
 
         toggle(g, p, 288, 181, 122, "Co-op total", config.coopMode, "toggle:coop", mx, my);
         toggle(g, p, 412, 181, 124, "Demo mode", config.demoMode, "toggle:demo", mx, my);
@@ -599,11 +581,11 @@ public final class TrackerScreen extends Screen {
                 ? "Demo simulates live data for every collection offline."
                 : (config.coopMode ? "Co-op total sums every profile member's collection."
                 : "Personal mode uses only your own collection totals.");
-        g.text(font, HudRenderer.trim(font, modeHint, 248), 288, 202, p.textMuted(), true);
+        Text.draw(g, font, HudRenderer.trim(font, modeHint, 248), 288, 202, p.textMuted(), true);
 
         // Sync sliders
-        float pollFraction = (config.pollIntervalSeconds - 10) / (120.0F - 10.0F);
-        slider(g, p, 24, DATA_POLL_Y, 250, "Poll interval", config.pollIntervalSeconds + "s",
+        float pollFraction = (config.pollIntervalSeconds - 30) / (600.0F - 30.0F);
+        slider(g, p, 24, DATA_POLL_Y, 250, "API sync interval", config.pollIntervalSeconds + "s",
                 pollFraction, "slider:poll", mx, my);
         float windowFraction = (config.rateWindowSeconds - 30) / (600.0F - 30.0F);
         slider(g, p, 288, DATA_WINDOW_Y, 248, "Rate window", Format.duration(config.rateWindowSeconds),
@@ -613,7 +595,7 @@ public final class TrackerScreen extends Screen {
         CollectionCatalog catalog = client.catalog();
         String catalogLine = "Catalog: " + client.catalogSource() + " - v" + catalog.version() + " - "
                 + catalog.collections().size() + " collections";
-        g.text(font, HudRenderer.trim(font, catalogLine, 392), 24, 251, p.textMuted(), true);
+        Text.draw(g, font, HudRenderer.trim(font, catalogLine, 392), 24, 251, p.textMuted(), true);
         button(g, p, 426, 246, 110, 18, "Refresh catalog", "catalog:refresh", mx, my, false);
         String catalogDetail;
         int detailColor = p.textMuted();
@@ -626,10 +608,10 @@ public final class TrackerScreen extends Screen {
         } else {
             catalogDetail = "Bundled snapshot ships with the mod; live catalog refreshes automatically";
         }
-        g.text(font, HudRenderer.trim(font, catalogDetail, 512), 24, 270, detailColor, true);
+        Text.draw(g, font, HudRenderer.trim(font, catalogDetail, 512), 24, 270, detailColor, true);
 
-        String footer = "Config: config/collectionstracker.json  |  Version 0.0.6  |  License CC BY-SA 4.0  |  Data via Hypixel API";
-        g.text(font, HudRenderer.trim(font, footer, 512), 24, 297, HudRenderer.withAlpha(p.textMuted(), 0.8), true);
+        String footer = "Config: config/collectionstracker.json  |  Version 0.0.7  |  License CC BY-SA 4.0  |  Data via Hypixel API";
+        Text.draw(g, font, HudRenderer.trim(font, footer, 512), 24, 297, HudRenderer.withAlpha(p.textMuted(), 0.8), true);
     }
 
     // ------------------------------------------------------------------
@@ -638,6 +620,13 @@ public final class TrackerScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (searchFocused && tab == 0 && event.key() == InputConstants.KEY_BACKSPACE) {
+            if (!searchText.isEmpty()) {
+                searchText = searchText.substring(0, searchText.length() - 1);
+                applySearch();
+                return true;
+            }
+        }
         if (super.keyPressed(event)) {
             return true;
         }
@@ -650,6 +639,13 @@ public final class TrackerScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        if (searchFocused && tab == 0) {
+            if (event.isAllowedChatCharacter() && searchText.length() < 48) {
+                searchText = searchText + event.codepointAsString();
+                applySearch();
+            }
+            return true;
+        }
         return super.charTyped(event);
     }
 
@@ -661,16 +657,11 @@ public final class TrackerScreen extends Screen {
         double vx = toVirtualX(event.x());
         double vy = toVirtualY(event.y());
 
-        // Clicking an edit box should focus it and let vanilla handle cursor placement.
-        if (searchBox != null && tab == 0 && inside(vx, vy, LIST_X, 78, 210, 18)) {
-            searchBox.visible = true;
-            return super.mouseClicked(event, doubleClick);
+        if (tab == 0 && inside(vx, vy, LIST_X, 78, 210, 18)) {
+            searchFocused = true;
+            return true;
         }
-
-        // Clicked elsewhere: drop focus.
-        if (searchBox != null && searchBox.isFocused()) {
-            searchBox.setFocused(false);
-        }
+        searchFocused = false;
 
         Region hit = findRegion(vx, vy);
         if (hit == null) {
@@ -735,9 +726,7 @@ public final class TrackerScreen extends Screen {
         TrackerConfig config = client.config();
         if (id.startsWith("tab:")) {
             tab = Integer.parseInt(id.substring(4));
-            if (searchBox != null) {
-                searchBox.setFocused(false);
-            }
+            searchFocused = false;
             return;
         }
         if (id.startsWith("collection:")) {
@@ -763,6 +752,8 @@ public final class TrackerScreen extends Screen {
             case "toggle:showXpRate" -> flip(config, "showXpRate");
             case "toggle:showNextReward" -> flip(config, "showNextReward");
             case "toggle:showSparkline" -> flip(config, "showSparkline");
+            case "toggle:compact" -> flip(config, "compact");
+            case "toggle:live" -> flip(config, "live");
             case "toggle:coop" -> {
                 config.coopMode = !config.coopMode;
                 client.configChanged();
@@ -798,6 +789,8 @@ public final class TrackerScreen extends Screen {
             case "showXpRate" -> config.showXpRate = !config.showXpRate;
             case "showNextReward" -> config.showNextReward = !config.showNextReward;
             case "showSparkline" -> config.showSparkline = !config.showSparkline;
+            case "compact" -> config.compactHud = !config.compactHud;
+            case "live" -> config.liveTracking = !config.liveTracking;
             default -> {
                 return;
             }
@@ -846,7 +839,7 @@ public final class TrackerScreen extends Screen {
         switch (id) {
             case "slider:hudScale" -> {
                 double fraction = clamp01((vx - HUD_TRACK_X) / HUD_TRACK_W);
-                config.hudScale = (float) (0.65D + fraction * (1.6D - 0.65D));
+                config.hudScale = (float) (0.5D + fraction * (1.6D - 0.5D));
             }
             case "slider:opacity" -> {
                 double fraction = clamp01((vx - HUD_TRACK_X) / HUD_TRACK_W);
@@ -854,9 +847,9 @@ public final class TrackerScreen extends Screen {
             }
             case "slider:poll" -> {
                 double fraction = clamp01((vx - 26) / 246.0D);
-                int value = (int) Math.round(10 + fraction * (120 - 10));
-                value = Math.round(value / 5.0F) * 5;
-                config.pollIntervalSeconds = Math.max(10, Math.min(120, value));
+                int value = (int) Math.round(30 + fraction * (600 - 30));
+                value = Math.round(value / 15.0F) * 15;
+                config.pollIntervalSeconds = Math.max(30, Math.min(600, value));
             }
             case "slider:window" -> {
                 double fraction = clamp01((vx - 290) / 244.0D);
@@ -883,11 +876,11 @@ public final class TrackerScreen extends Screen {
     }
 
     private void sectionLabel(GuiGraphicsExtractor g, String text, int x, int y, Palette p) {
-        g.text(font, text, x, y, HudRenderer.withAlpha(p.accent(), 0.85), true);
+        Text.draw(g, font, text, x, y, HudRenderer.withAlpha(p.accent(), 0.85), true);
     }
 
     private void drawCentered(GuiGraphicsExtractor g, String text, int centerX, int y, int color) {
-        g.text(font, text, centerX - font.width(text) / 2, y, color, true);
+        Text.drawCentered(g, font, text, centerX, y, color, true);
     }
 
     private void addRegion(String id, int x, int y, int w, int h) {
@@ -945,14 +938,14 @@ public final class TrackerScreen extends Screen {
                 value ? HudRenderer.withAlpha(p.accent(), 0.9) : HudRenderer.withAlpha(p.barTrack(), 1.0));
         int kx = value ? sx + 10 : sx + 2;
         HudRenderer.roundRect(g, kx, sy + 2, 6, 6, value ? 0xFF071018 : p.textMuted());
-        g.text(font, label, x + 24, y + 4, value ? p.text() : p.textMuted(), true);
+        Text.draw(g, font, label, x + 24, y + 4, value ? p.text() : p.textMuted(), true);
         addRegion(id, x, y, w, 16);
     }
 
     private void slider(GuiGraphicsExtractor g, Palette p, int x, int y, int w, String label, String valueText,
                         float fraction, String id, double mx, double my) {
-        g.text(font, label, x, y, p.textMuted(), true);
-        g.text(font, valueText, x + w - font.width(valueText), y, p.text(), true);
+        Text.draw(g, font, label, x, y, p.textMuted(), true);
+        Text.draw(g, font, valueText, x + w - Text.width(font, valueText), y, p.text(), true);
         int tx = x + 2;
         int tw = w - 4;
         int ty = y + 11;

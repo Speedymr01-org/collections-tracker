@@ -31,6 +31,7 @@ public final class TrackerConfig {
     public boolean hudEnabled = true;
     public boolean persistentHud = true;
     public boolean onlySkyBlock = true;
+    public boolean compactHud = true;
 
     // Appearance
     public String theme = "aurora";
@@ -39,16 +40,19 @@ public final class TrackerConfig {
     public float hudScale = 1.0F;
     public int hudOpacity = 90;
 
-    // HUD widgets
+    // HUD widgets (secondary rows are opt-in so the default HUD stays compact)
     public boolean showRates = true;
     public boolean showEta = true;
-    public boolean showXpRate = true;
-    public boolean showNextReward = true;
-    public boolean showSparkline = true;
-    public boolean showProfile = true;
+    public boolean showXpRate = false;
+    public boolean showNextReward = false;
+    public boolean showSparkline = false;
+    public boolean showProfile = false;
+
+    // Live local tracking (inventory + sacks/chat) reconciled against the API
+    public boolean liveTracking = true;
 
     // Polling / rate maths
-    public int pollIntervalSeconds = 20;
+    public int pollIntervalSeconds = 180;
     public int rateWindowSeconds = 120;
 
     public static TrackerConfig load(Path path) {
@@ -86,9 +90,14 @@ public final class TrackerConfig {
         }
         hudX = clamp(hudX, 0.0F, 1.0F);
         hudY = clamp(hudY, 0.0F, 1.0F);
-        hudScale = clamp(hudScale, 0.65F, 1.6F);
+        hudScale = clamp(hudScale, 0.5F, 1.6F);
         hudOpacity = Math.max(35, Math.min(100, hudOpacity));
-        pollIntervalSeconds = Math.max(10, Math.min(120, pollIntervalSeconds));
+        // Migrate the old 20s API polling default: live tracking now handles minute-to-minute
+        // updates locally, so the API only needs to reconcile periodically.
+        if (pollIntervalSeconds == 20) {
+            pollIntervalSeconds = 180;
+        }
+        pollIntervalSeconds = Math.max(30, Math.min(600, pollIntervalSeconds));
         rateWindowSeconds = Math.max(30, Math.min(600, rateWindowSeconds));
     }
 
