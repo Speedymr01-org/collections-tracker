@@ -242,6 +242,82 @@ public final class CollectionTrackerClient {
         });
     }
 
+    /**
+     * Called by loader screen-open hooks when any container screen initialises.
+     * Scans all menu slots for Hypixel collection items and syncs their exact totals
+     * directly — no waiting for the API poll.
+     *
+     * <p>Hypixel's collection detail GUI has a title like "Wheat Collection" and each
+     * displayed item's lore contains a line like "Your Collection: 1,234,567".</p>
+     */
+    public void onScreenOpen(net.minecraft.client.gui.screens.Screen screen) {
+        if (config.demoMode || !config.liveTracking) {
+            return;
+        }
+        if (!(screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> cs)) {
+            return;
+        }
+        String title = net.minecraft.ChatFormatting.stripFormatting(screen.getTitle().getString()).trim();
+        // Only parse screens that look like a Hypixel collection GUI.
+        // The index screen title is "Collections"; detail screens are e.g. "Wheat Collection".
+        if (!title.toLowerCase(java.util.Locale.ROOT).contains("collection")) {
+            return;
+        }
+        pending.offer(() -> {
+            if (config.demoMode || !config.liveTracking) {
+                return;
+            }
+            try {
+                for (net.minecraft.world.inventory.Slot slot : cs.getMenu().slots) {
+                    net.minecraft.world.item.ItemStack stack = slot.getItem();
+                    if (stack.isEmpty()) {
+                        continue;
+                    }
+                    parseCollectionSlot(stack);
+                }
+            } catch (Exception ex) {
+                CollectionsTracker.LOGGER.debug("Collection GUI scan failed: {}", ex.getMessage());
+            }
+        });
+    }
+
+    private static final java.util.regex.Pattern GUI_AMOUNT_PATTERN = java.util.regex.Pattern.compile(
+            "(?i)(?:your\\s+)?collection(?:\\s+amount)?\\s*:\\s*([\\d,]+)");
+
+    private void parseCollectionSlot(net.minecraft.world.item.ItemStack stack) {
+        // Item name is the collection name (e.g. "Wheat").
+        String itemName = net.minecraft.ChatFormatting.stripFormatting(stack.getHoverName().getString()).trim();
+        if (itemName.isEmpty()) {
+            return;
+        }
+        // Look for "Your Collection: 1,234,567" (or variants) in the lore.
+        net.minecraft.world.item.component.ItemLore lore =
+                stack.get(net.minecraft.core.component.DataComponents.LORE);
+        if (lore == null || lore.lines().isEmpty()) {
+            return;
+        }
+        for (net.minecraft.network.chat.Component line : lore.lines()) {
+            String plain = net.minecraft.ChatFormatting.stripFormatting(line.getString()).trim();
+            java.util.regex.Matcher m = GUI_AMOUNT_PATTERN.matcher(plain);
+            if (!m.find()) {
+                continue;
+            }
+            Long amount = dev.speedymr.collectionstracker.tracking.LocalCollectionTracker.parseAmount(
+                    m.group(1));
+            if (amount == null || amount < 0L) {
+                continue;
+            }
+            // Map item name to collection ID.
+            String collectionId = catalog.findByName(itemName);
+            if (collectionId == null) {
+                continue;
+            }
+            long apiBase = activeCollections.getOrDefault(collectionId, 0L);
+            localTracker.syncFromGui(collectionId, amount, apiBase);
+            CollectionsTracker.LOGGER.debug("GUI sync: {} = {} (api base {})", collectionId, amount, apiBase);
+        }
+    }
+
     public void resetLocalTracking() {
         localTracker.resetAll();
     }

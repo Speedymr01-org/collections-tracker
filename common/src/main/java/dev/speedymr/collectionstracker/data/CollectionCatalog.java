@@ -118,6 +118,7 @@ public final class CollectionCatalog {
     private final List<CollectionDef> collections;
     private final List<Category> categories;
     private final Map<String, CollectionDef> byId;
+    private final Map<String, String> byNameLower; // lowercase name → collection id
     private final long lastUpdated;
     private final String version;
 
@@ -125,10 +126,13 @@ public final class CollectionCatalog {
         this.collections = List.copyOf(collections);
         this.categories = List.copyOf(categories);
         Map<String, CollectionDef> index = new LinkedHashMap<>();
+        Map<String, String> nameIndex = new LinkedHashMap<>();
         for (CollectionDef def : collections) {
             index.put(def.id(), def);
+            nameIndex.put(def.name().toLowerCase(java.util.Locale.ROOT), def.id());
         }
         this.byId = Collections.unmodifiableMap(index);
+        this.byNameLower = Collections.unmodifiableMap(nameIndex);
         this.lastUpdated = lastUpdated;
         this.version = version;
     }
@@ -143,6 +147,11 @@ public final class CollectionCatalog {
 
     public CollectionDef find(String id) {
         return id == null ? null : byId.get(id);
+    }
+
+    /** Returns the collection ID for the given display name (case-insensitive), or {@code null} if not found. */
+    public String findByName(String name) {
+        return name == null ? null : byNameLower.get(name.toLowerCase(java.util.Locale.ROOT));
     }
 
     public long lastUpdated() {

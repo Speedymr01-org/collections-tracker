@@ -241,6 +241,37 @@ public final class LocalCollectionTracker {
     }
 
     // ------------------------------------------------------------------
+    // GUI sync (collections browser)
+    // ------------------------------------------------------------------
+
+    /**
+     * Called when the player has the collections detail screen open and we can
+     * read the exact server-side total directly from the item lore. The value
+     * is used to set a confirmed floor: delta = max(0, guiValue - apiBase).
+     * This is more accurate than accumulating chat events and fires immediately
+     * rather than waiting for the next 180-second API poll.
+     *
+     * @param collectionId the catalog collection ID (e.g. {@code "WHEAT"})
+     * @param guiValue     the exact total shown in the GUI lore
+     * @param apiBase      the last known API total for this collection (may be 0 if unknown)
+     */
+    public void syncFromGui(String collectionId, long guiValue, long apiBase) {
+        if (collectionId == null || guiValue < 0L) {
+            return;
+        }
+        if (!catalogIds.isEmpty() && !catalogIds.contains(collectionId)) {
+            return;
+        }
+        // The delta is what the GUI shows beyond the last API baseline.
+        long newDelta = Math.max(0L, guiValue - apiBase);
+        if (newDelta == 0L) {
+            deltas.remove(collectionId);
+        } else {
+            deltas.put(collectionId, newDelta);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // API reconciliation
     // ------------------------------------------------------------------
 

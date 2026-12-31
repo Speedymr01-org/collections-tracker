@@ -10,6 +10,7 @@ import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.event.SystemMessageReceivedEvent;
 import net.minecraftforge.client.gui.overlay.ForgeLayeredDraw;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.ScreenEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import java.util.function.Consumer;
@@ -32,5 +33,7 @@ public final class CollectionsTrackerForge {
         // CancellableEventBus overloads addListener(Consumer) and addListener(Predicate), so the lambda needs an explicit target type.
         SystemMessageReceivedEvent.BUS.addListener((Consumer<SystemMessageReceivedEvent>) event ->
                 CollectionTrackerClient.get().onGameMessage(event.getMessage(), event.isOverlay()));
+        ScreenEvent.Init.Post.BUS.addListener(event ->
+                CollectionTrackerClient.get().onScreenOpen(event.getScreen()));
     }
 }
