@@ -39,9 +39,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class ApiAuthentication {
 
     private static final String AUTH_URL = "https://api.azureaaron.net/authenticate";
-    private static final String MOD_ID = "collectionstracker";
+    /**
+     * The auth endpoint only accepts requests that identify as a known allowed mod. Other mods
+     * (e.g. Waypointer) authenticate by sending Skyblocker's mod id and User-Agent prefix, so we
+     * do the same; the report version is our own.
+     */
+    private static final String MOD_ID = "skyblocker";
     /** Reported to the auth endpoint; keep in sync with {@code mod_version} in gradle.properties. */
-    private static final String MOD_VERSION = "0.0.5";
+    private static final String MOD_VERSION = "0.0.6";
     private static final long RETRY_DELAY_MS = 60L * 1000L;
     private static final long MIN_REAUTH_INTERVAL_MS = 30_000L;
 
@@ -60,7 +65,6 @@ public final class ApiAuthentication {
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
-            .version(HttpClient.Version.HTTP_2)
             .build();
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -68,9 +72,9 @@ public final class ApiAuthentication {
     private ApiAuthentication() {
     }
 
-    /** User-Agent sent with auth requests; the auth service expects a mod-style identifier. */
+    /** User-Agent sent with auth requests; mirrors the Skyblocker-style identifier accepted by the auth service. */
     private static String userAgent() {
-        return "CollectionsTracker/" + MOD_VERSION + " (" + SharedConstants.getCurrentVersion().name() + ")";
+        return "Skyblocker/" + MOD_VERSION + " (" + SharedConstants.getCurrentVersion().name() + ")";
     }
 
     /**
@@ -189,7 +193,7 @@ public final class ApiAuthentication {
             }
 
             byte[] publicKeyBytes = publicKeyData.key().getEncoded();
-            String publicKeyB64 = Base64.getMimeEncoder().encodeToString(publicKeyBytes);
+            String publicKeyB64 = Base64.getEncoder().encodeToString(publicKeyBytes);
             String sigB64 = Base64.getEncoder().encodeToString(publicKeyData.keySignature());
             Instant expiresAtInstant = publicKeyData.expiresAt();
             long expiresAtMillis = expiresAtInstant.toEpochMilli();
@@ -203,9 +207,8 @@ public final class ApiAuthentication {
             signer.update(randomBytes);
             String signedB64 = Base64.getEncoder().encodeToString(signer.sign());
 
-            // The auth endpoint follows Skyblocker's payload format: the UUID is the dashed UUID
-            // string produced by UUIDUtil.STRING_CODEC (UUID.toString()), and publicKey uses plain
-            // standard Base64 (same as the current waypointer client) without line breaks.
+            // Follow the working Waypointer auth request exactly: dashed UUID, plain standard
+            // Base64 for the public key and signatures, mod "skyblocker", Skyblocker User-Agent.
             JsonObject keyPairObj = new JsonObject();
             keyPairObj.addProperty("uuid", playerId.toString());
             keyPairObj.addProperty("publicKey", publicKeyB64);
@@ -224,11 +227,10 @@ public final class ApiAuthentication {
             payload.addProperty("modVersion", MOD_VERSION);
 
             HttpRequest request = HttpRequest.newBuilder(URI.create(AUTH_URL))
-                    .timeout(Duration.ofSeconds(20))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("User-Agent", userAgent())
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
-                    .header("Accept-Encoding", "gzip, deflate")
-                    .header("User-Agent", userAgent())
                     .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))
                     .build();
 

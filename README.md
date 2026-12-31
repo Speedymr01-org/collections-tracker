@@ -23,7 +23,7 @@ Press **Backspace** to open the in-game overlay: browse every SkyBlock collectio
 1. Install the loader matching your Minecraft version:
    - **26.2**: Fabric Loader 0.20.1+ with Fabric API `0.161.2+26.2`, or Forge `26.2-65.1.11`.
    - **26.3**: Fabric Loader 0.20.1+ with Fabric API `0.170.0+26.3`, or Forge `26.3-66.1.14`.
-2. Drop the matching jar from `dist/` (for example `collectionstracker-fabric-0.0.5+26.3.jar` or `collectionstracker-forge-0.0.5+26.2.jar`) into your `mods/` folder.
+2. Drop the matching jar from `dist/` (for example `collectionstracker-fabric-0.0.6+26.3.jar` or `collectionstracker-forge-0.0.6+26.2.jar`) into your `mods/` folder.
 3. Launch the game and press **Backspace**. Profile data loads automatically through Mojang key-pair authentication via the hysky.de proxy, or enable Demo mode to try the HUD offline.
 
 > The mod authenticates with your Minecraft account's Mojang key pair against the hysky.de authentication service, which issues a short-lived token used for profile requests through `api.hypixel.net`. Tokens stay in memory and are never written to disk.
