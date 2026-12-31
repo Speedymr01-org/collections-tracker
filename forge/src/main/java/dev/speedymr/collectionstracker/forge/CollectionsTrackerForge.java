@@ -12,6 +12,8 @@ import net.minecraftforge.client.gui.overlay.ForgeLayeredDraw;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import java.util.function.Consumer;
+
 @Mod(CollectionsTracker.MOD_ID)
 public final class CollectionsTrackerForge {
     private static final Identifier HUD_LAYER = Identifier.fromNamespaceAndPath(CollectionsTracker.MOD_ID, "hud");
@@ -27,7 +29,8 @@ public final class CollectionsTrackerForge {
         });
         AddGuiOverlayLayersEvent.BUS.addListener(event ->
                 event.getLayeredDraw().addAbove(ForgeLayeredDraw.CHAT_OVERLAY, HUD_LAYER, HudRenderer::extract));
-        SystemMessageReceivedEvent.BUS.addListener(event ->
+        // CancellableEventBus overloads addListener(Consumer) and addListener(Predicate), so the lambda needs an explicit target type.
+        SystemMessageReceivedEvent.BUS.addListener((Consumer<SystemMessageReceivedEvent>) event ->
                 CollectionTrackerClient.get().onGameMessage(event.getMessage(), event.isOverlay()));
     }
 }
