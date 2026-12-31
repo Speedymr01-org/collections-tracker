@@ -156,6 +156,10 @@ $versions = switch ($McVersion) {
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
+# Rich console shows Gradle's progress/spinner in an interactive terminal; plain is
+# needed for CI logs and redirected output.
+$consoleMode = if ($env:GITHUB_ACTIONS -or $env:CI -or [Console]::IsOutputRedirected) { 'plain' } else { 'rich' }
+
 $results = New-Object System.Collections.Generic.List[object]
 foreach ($version in $versions) {
     foreach ($loader in $loaders) {
@@ -164,7 +168,7 @@ foreach ($version in $versions) {
         for ($attempt = 1; ; $attempt++) {
             # --configure-on-demand keeps a Fabric build from configuring :forge (and
             # running its mavenizer decompile step) when the Forge cache is cold.
-            & $gradlew ":${loader}:build" "-Pmc_version=${version}" --configure-on-demand --console=plain --no-watch-fs
+            & $gradlew ":${loader}:build" "-Pmc_version=${version}" --configure-on-demand "--console=$consoleMode" --no-watch-fs
             $exitCode = $LASTEXITCODE
             if ($exitCode -eq 0) {
                 break
