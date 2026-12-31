@@ -47,6 +47,13 @@ jobs:
           path: dist/*fabric*.jar
           if-no-files-found: error
 
+      # The Gradle daemon holds exclusive locks on *.lock files under
+      # ~/.gradle/caches; actions/cache's post step cannot archive them on
+      # Windows ("Device or resource busy") until the daemon is stopped.
+      - name: Stop Gradle daemon
+        if: always()
+        run: .\gradlew.bat --stop
+
   # ── Forge ──────────────────────────────────────────────────────────────────
   # Forge mavenizer downloads from maven.minecraftforge.net which times out
   # frequently (5 s connect/read timeout inside Forge's download code). We retry
@@ -91,6 +98,10 @@ jobs:
           name: forge-jars-attempt-${{ matrix.attempt }}
           path: dist/*forge*.jar
           if-no-files-found: warn
+
+      - name: Stop Gradle daemon
+        if: always()
+        run: .\gradlew.bat --stop
 
   # ── Collect all jars ───────────────────────────────────────────────────────
   collect:
