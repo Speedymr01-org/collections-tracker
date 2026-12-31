@@ -11,10 +11,10 @@ Press **Backspace** to open the in-game overlay: browse every SkyBlock collectio
 - **Interactive overlay (Backspace)** on a responsive 560x340 virtual canvas that stays legible at every GUI scale.
   - **Collections tab** - searchable, category-filtered, scrollable list of all SkyBlock collections with a detail card: tier badge, amount / next target, gradient progress bar, Rate, SkyBlock XP / min, ETA to next tier, Remaining, and the next tier's unlocks.
   - **HUD & Layout tab** - toggles for enabled / persistent / only-on-SkyBlock / profile line and each metric widget, four themes (Aurora, Ember, Violet, Mint), HUD scale and opacity sliders, position reset, and a live draggable preview over a mock in-game backdrop.
-  - **Data & API tab** - connection status, optional Hypixel API key field, Save & Sync / Refresh now, profile cycler, Co-op total and Demo mode toggles, poll interval and rate-window sliders, and catalog source details.
+  - **Data & Sync tab** - connection status, Refresh now, profile cycler, Co-op total and Demo mode toggles, poll interval and rate-window sliders, and catalog source details.
 - **Persistent HUD** - relative-to-screen-edge positioning, scale and opacity that adapt to the window, hides behind open screens unless "Persistent" is on, optional SkyBlock-only visibility, and a compact setup card when no data is loaded yet.
-- **Live data via the Hypixel API** - public collection catalog (no key) with a bundled snapshot fallback refreshed every 6 hours, and player profiles fetched automatically through Mojang key-pair authentication and the hysky.de Hypixel proxy (no manual key needed), or with your own `API-Key` header if you prefer a direct connection. Supports personal (your UUID only) or co-op totals (sum of all profile members).
-- **Demo mode** - simulates live progress for every collection so you can try the HUD without an API key.
+- **Live data via the Hypixel API** - public collection catalog with a bundled snapshot fallback refreshed every 6 hours, and player profiles fetched automatically through Mojang key-pair authentication and the hysky.de Hypixel proxy. Supports personal (your UUID only) or co-op totals (sum of all profile members).
+- **Demo mode** - simulates live progress for every collection so you can try the HUD offline.
 - **Rate analytics** - rolling history window (30s-10min) computes items/min, SkyBlock XP/min (from tier XP values), remaining items and ETA; history resets when you switch collection, profile or mode.
 - **Auto-saving config** at `config/collectionstracker.json`.
 
@@ -23,10 +23,10 @@ Press **Backspace** to open the in-game overlay: browse every SkyBlock collectio
 1. Install the loader matching your Minecraft version:
    - **26.2**: Fabric Loader 0.20.1+ with Fabric API `0.161.2+26.2`, or Forge `26.2-65.1.11`.
    - **26.3**: Fabric Loader 0.20.1+ with Fabric API `0.170.0+26.3`, or Forge `26.3-66.1.14`.
-2. Drop the matching jar from `dist/` (for example `collectionstracker-fabric-0.0.4+26.3.jar` or `collectionstracker-forge-0.0.4+26.2.jar`) into your `mods/` folder.
-3. Launch the game and press **Backspace**. Profile data loads automatically through Mojang key-pair authentication via the hysky.de proxy; no API key is required. You can optionally paste a Hypixel API key from <https://developer.hypixel.net/> in **Data & API** to fetch directly from Hypixel instead, or enable Demo mode to try the HUD offline.
+2. Drop the matching jar from `dist/` (for example `collectionstracker-fabric-0.0.5+26.3.jar` or `collectionstracker-forge-0.0.5+26.2.jar`) into your `mods/` folder.
+3. Launch the game and press **Backspace**. Profile data loads automatically through Mojang key-pair authentication via the hysky.de proxy, or enable Demo mode to try the HUD offline.
 
-> Hypixel no longer lets you create or view API keys in-game; keys must be created on <https://developer.hypixel.net/>. A key you enter is stored only in your local config file and sent only to `api.hypixel.net`. When no key is configured, the mod authenticates using your Minecraft account's Mojang key pair against `hysky.de`, which then proxies profile requests to `api.hypixel.net`; no token is persisted to disk.
+> The mod authenticates with your Minecraft account's Mojang key pair against the hysky.de authentication service, which issues a short-lived token used for profile requests through `api.hypixel.net`. Tokens stay in memory and are never written to disk.
 
 ## Building
 
@@ -66,7 +66,7 @@ Each jar declares its own Minecraft dependency range (`26.2.x` / `[26.2,26.3)` f
 
 ## Data, credits & license
 
-- Collection catalog and profile data come from the public **Hypixel SkyBlock API** (`https://api.hypixel.net`). Not affiliated with or endorsed by Hypixel Inc.
+- Collection catalog and profile data come from the public **Hypixel SkyBlock API** (`https://api.hypixel.net`). Key-pair authentication and API proxying are provided by [hysky.de](https://hysky.de) / `api.azureaaron.net`. Not affiliated with or endorsed by Hypixel Inc.
 - Not affiliated with or endorsed by Mojang Studios or Microsoft.
 - **SkyHanni** and **Skyblocker** were consulted as references for collection semantics and mod integration patterns; no source files were copied.
 - Licensed under **CC BY-SA 4.0** - see [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md). Redistributors must keep the license, attribution, and credit "Collections Tracker by Speedymr01 and contributors" with a link to <https://github.com/Speedymr01-org/collections-tracker>.

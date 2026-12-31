@@ -22,7 +22,6 @@ public final class TrackerConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     // Data source
-    public String apiKey = "";
     public String selectedCollection = "WHEAT";
     public String selectedProfileId = "";
     public boolean coopMode = true;
@@ -71,10 +70,6 @@ public final class TrackerConfig {
     }
 
     public void sanitize() {
-        apiKey = apiKey == null ? "" : apiKey.trim();
-        if (apiKey.length() > 128) {
-            apiKey = apiKey.substring(0, 128);
-        }
         selectedCollection = selectedCollection == null || selectedCollection.isBlank() ? "WHEAT" : selectedCollection.trim();
         selectedProfileId = selectedProfileId == null ? "" : selectedProfileId.trim();
         if (theme == null || !THEMES.contains(theme)) {

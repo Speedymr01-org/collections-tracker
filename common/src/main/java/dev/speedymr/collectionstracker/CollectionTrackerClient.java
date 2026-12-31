@@ -31,7 +31,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  */
 public final class CollectionTrackerClient {
     public enum Status {
-        NEEDS_KEY,
+        AUTHENTICATING,
         WAITING,
         LOADING,
         CONNECTED,
@@ -241,7 +241,7 @@ public final class CollectionTrackerClient {
             return;
         }
 
-        if (config.apiKey.isBlank() && ApiAuthentication.getToken() == null) {
+        if (ApiAuthentication.getToken() == null) {
             if (!profiles.isEmpty() || activeProfile != null) {
                 clearProfileState();
             }
@@ -271,9 +271,7 @@ public final class CollectionTrackerClient {
         if (minecraft.gameDirectory != null) {
             configPath = minecraft.gameDirectory.toPath().resolve("config").resolve("collectionstracker.json");
             config = TrackerConfig.load(configPath);
-            if (config.apiKey.isBlank()) {
-                ApiAuthentication.init();
-            }
+            ApiAuthentication.init();
         }
         if (catalog.isEmpty()) {
             catalog = bundledCatalog;
@@ -424,22 +422,6 @@ public final class CollectionTrackerClient {
         lastError = null;
     }
 
-    public void setApiKey(String key) {
-        config.apiKey = key == null ? "" : key.trim();
-        saveConfig();
-        profileRequestSeq++;
-        profileLoading = false;
-        lastProfileSuccessAt = 0L;
-        lastError = null;
-        clearProfileState();
-        nextProfilePollAt = 0L;
-        if (config.apiKey.isBlank()) {
-            ApiAuthentication.init();
-        }
-        forcePoll = !config.apiKey.isBlank() || ApiAuthentication.getToken() != null;
-        updateApiStatus(Minecraft.getInstance(), System.currentTimeMillis());
-    }
-
     public void setDemoMode(boolean enabled) {
         if (config.demoMode == enabled) {
             return;
@@ -459,10 +441,8 @@ public final class CollectionTrackerClient {
             demoAmounts.clear();
             refreshDerived();
             nextProfilePollAt = 0L;
-            if (config.apiKey.isBlank()) {
-                ApiAuthentication.init();
-            }
-            forcePoll = !config.apiKey.isBlank() || ApiAuthentication.getToken() != null;
+            ApiAuthentication.init();
+            forcePoll = ApiAuthentication.getToken() != null;
         }
         saveConfig();
         syncEngine(System.currentTimeMillis());
@@ -525,9 +505,6 @@ public final class CollectionTrackerClient {
         }
         refreshDerived();
         long now = System.currentTimeMillis();
-        if (!config.apiKey.isBlank() && nextProfilePollAt > now + config.pollIntervalSeconds * 1000L) {
-            nextProfilePollAt = now + config.pollIntervalSeconds * 1000L;
-        }
         syncEngine(now);
         updateApiStatus(Minecraft.getInstance(), now);
     }
@@ -546,7 +523,7 @@ public final class CollectionTrackerClient {
         int requestId = ++profileRequestSeq;
         profileLoading = true;
         lastError = null;
-        SkyBlockApiClient.fetchProfiles(uuid, config.apiKey).whenComplete((result, throwable) -> pending.offer(() -> {
+        SkyBlockApiClient.fetchProfiles(uuid).whenComplete((result, throwable) -> pending.offer(() -> {
             if (requestId != profileRequestSeq) {
                 return;
             }
@@ -564,7 +541,7 @@ public final class CollectionTrackerClient {
                 applyProfileFailure(result.error(), done);
                 return;
             }
-            if (config.demoMode || (config.apiKey.isBlank() && ApiAuthentication.getToken() == null)) {
+            if (config.demoMode || ApiAuthentication.getToken() == null) {
                 return;
             }
             SkyBlockProfiles fetched = result.value();
@@ -595,9 +572,9 @@ public final class CollectionTrackerClient {
             apiStatus = "Demo mode - simulated data";
             return;
         }
-        if (config.apiKey.isBlank() && ApiAuthentication.getToken() == null) {
-            status = Status.NEEDS_KEY;
-            apiStatus = "Authenticating via Mojang... (or add an API key)";
+        if (ApiAuthentication.getToken() == null) {
+            status = Status.AUTHENTICATING;
+            apiStatus = "Authenticating via Mojang...";
             return;
         }
         if (profileLoading) {

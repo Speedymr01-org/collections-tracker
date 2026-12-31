@@ -38,11 +38,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class ApiAuthentication {
 
-    private static final String AUTH_URL = "https://hysky.de/api/aaron/authenticate";
+    private static final String AUTH_URL = "https://api.azureaaron.net/authenticate";
     private static final String MOD_ID = "collectionstracker";
-    /** Reported to the hysky.de auth endpoint; keep in sync with {@code mod_version} in gradle.properties. */
-    private static final String MOD_VERSION = "0.0.4";
-    private static final long RETRY_DELAY_MS = 5L * 60L * 1000L;
+    /** Reported to the auth endpoint; keep in sync with {@code mod_version} in gradle.properties. */
+    private static final String MOD_VERSION = "0.0.5";
+    private static final long RETRY_DELAY_MS = 60L * 1000L;
     private static final long MIN_REAUTH_INTERVAL_MS = 30_000L;
 
     private static volatile String token = null;
@@ -60,6 +60,7 @@ public final class ApiAuthentication {
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
+            .version(HttpClient.Version.HTTP_2)
             .build();
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -67,9 +68,14 @@ public final class ApiAuthentication {
     private ApiAuthentication() {
     }
 
+    /** User-Agent sent with auth requests; the auth service expects a mod-style identifier. */
+    private static String userAgent() {
+        return "CollectionsTracker/" + MOD_VERSION + " (" + SharedConstants.getCurrentVersion().name() + ")";
+    }
+
     /**
-     * Idempotent — safe to call from {@code ensureInitialized()} when no direct Hypixel API key is
-     * configured. Starts the asynchronous Mojang key-pair authentication flow.
+     * Idempotent — safe to call from {@code ensureInitialized()}. Starts the asynchronous Mojang
+     * key-pair authentication flow.
      */
     public static void init() {
         if (initCalled) {
@@ -183,7 +189,7 @@ public final class ApiAuthentication {
             }
 
             byte[] publicKeyBytes = publicKeyData.key().getEncoded();
-            String publicKeyB64 = Base64.getMimeEncoder().encodeToString(publicKeyBytes);
+            String publicKeyB64 = Base64.getEncoder().encodeToString(publicKeyBytes);
             String sigB64 = Base64.getEncoder().encodeToString(publicKeyData.keySignature());
             Instant expiresAtInstant = publicKeyData.expiresAt();
             long expiresAtMillis = expiresAtInstant.toEpochMilli();
@@ -197,8 +203,9 @@ public final class ApiAuthentication {
             signer.update(randomBytes);
             String signedB64 = Base64.getEncoder().encodeToString(signer.sign());
 
-            // The hysky.de auth endpoint follows Skyblocker's payload format: the UUID is the
-            // dashed UUID string produced by UUIDUtil.STRING_CODEC (UUID.toString()).
+            // The auth endpoint follows Skyblocker's payload format: the UUID is the dashed UUID
+            // string produced by UUIDUtil.STRING_CODEC (UUID.toString()), and publicKey uses plain
+            // standard Base64 (same as the current waypointer client) without line breaks.
             JsonObject keyPairObj = new JsonObject();
             keyPairObj.addProperty("uuid", playerId.toString());
             keyPairObj.addProperty("publicKey", publicKeyB64);
@@ -220,6 +227,7 @@ public final class ApiAuthentication {
                     .timeout(Duration.ofSeconds(20))
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
+                    .header("User-Agent", userAgent())
                     .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))
                     .build();
 
@@ -241,7 +249,11 @@ public final class ApiAuthentication {
             int status = response.statusCode();
             String body = response.body() == null ? "" : response.body();
             if (status < 200 || status >= 300) {
-                CollectionsTracker.LOGGER.warn("[CollectionsTracker] Mojang auth failed (HTTP {}): {}", status, body);
+                String compact = body.replaceAll("\\s+", " ").trim();
+                if (compact.length() > 300) {
+                    compact = compact.substring(0, 300) + "...";
+                }
+                CollectionsTracker.LOGGER.warn("[CollectionsTracker] Mojang auth failed (HTTP {}): {}", status, compact);
                 scheduleRetry();
                 return;
             }

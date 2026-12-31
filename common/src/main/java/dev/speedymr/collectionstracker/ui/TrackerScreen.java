@@ -66,7 +66,6 @@ public final class TrackerScreen extends Screen {
     private final List<Region> regions = new ArrayList<>();
 
     private EditBox searchBox;
-    private EditBox apiKeyBox;
     private int tab;
     private String searchQuery = "";
     private int categoryIndex = -1;
@@ -94,7 +93,6 @@ public final class TrackerScreen extends Screen {
 
     @Override
     protected void init() {
-        TrackerConfig config = client.config();
         searchBox = new EditBox(this.font, 0, 0, 100, 16, Component.literal("Search collections"));
         searchBox.setHint(Component.literal("Search collections..."));
         searchBox.setMaxLength(48);
@@ -105,13 +103,6 @@ public final class TrackerScreen extends Screen {
         });
         searchBox.setVisible(false);
         addRenderableWidget(searchBox);
-
-        apiKeyBox = new EditBox(this.font, 0, 0, 100, 16, Component.literal("API key"));
-        apiKeyBox.setHint(Component.literal("Paste your Hypixel API key..."));
-        apiKeyBox.setMaxLength(128);
-        apiKeyBox.setValue(config.apiKey);
-        apiKeyBox.setVisible(false);
-        addRenderableWidget(apiKeyBox);
     }
 
     private float uiScale() {
@@ -139,7 +130,6 @@ public final class TrackerScreen extends Screen {
         float ox = originX();
         float oy = originY();
         layoutEdit(searchBox, LIST_X, 78, 210, 18, tab == 0, ox, oy, scale);
-        layoutEdit(apiKeyBox, 24, 132, 306, 18, tab == 2, ox, oy, scale);
     }
 
     private static void layoutEdit(EditBox box, int vx, int vy, int vw, int vh, boolean visible, float ox, float oy, float scale) {
@@ -236,7 +226,7 @@ public final class TrackerScreen extends Screen {
     }
 
     private void drawTabs(GuiGraphicsExtractor g, Palette p, double mx, double my) {
-        String[] labels = {"Collections", "HUD & Layout", "Data & API"};
+        String[] labels = {"Collections", "HUD & Layout", "Data & Sync"};
         int tabW = 172;
         int gap = 8;
         int x0 = 14;
@@ -259,7 +249,7 @@ public final class TrackerScreen extends Screen {
     private void drawFooter(GuiGraphicsExtractor g, Palette p) {
         g.fill(14, FOOTER_Y, VW - 14, FOOTER_Y + 1, HudRenderer.withAlpha(p.border(), 0.85));
         g.text(font, "Backspace / Esc closes - changes save automatically", 14, FOOTER_Y + 6, p.textMuted(), true);
-        String right = "v0.0.4 - CC BY-SA 4.0";
+        String right = "v0.0.5 - CC BY-SA 4.0";
         g.text(font, right, VW - 14 - font.width(right), FOOTER_Y + 6, p.textMuted(), true);
     }
 
@@ -569,7 +559,7 @@ public final class TrackerScreen extends Screen {
     }
 
     // ------------------------------------------------------------------
-    // Data & API tab
+    // Data & Sync tab
     // ------------------------------------------------------------------
 
     private void drawDataTab(GuiGraphicsExtractor g, Palette p, double mx, double my) {
@@ -586,14 +576,11 @@ public final class TrackerScreen extends Screen {
         g.text(font, HudRenderer.trim(font, statusDetail == null || statusDetail.isBlank() ? "No details yet." : statusDetail, 480),
                 46, 97, status == Status.ERROR ? p.danger() : p.textMuted(), true);
 
-        // API key
-        sectionLabel(g, "HYPIXEL API KEY", 24, 120, p);
-        String apiHint = "Create one at developer.hypixel.net";
-        g.text(font, apiHint, 536 - font.width(apiHint), 120, p.textMuted(), true);
-        button(g, p, 336, 132, 94, 18, "Save & Sync", "api:save", mx, my, true);
-        button(g, p, 436, 132, 100, 18, "Refresh now", "api:refresh", mx, my, false);
-        g.text(font, "Stored locally in config/collectionstracker.json and only sent to api.hypixel.net.",
-                24, 154, p.textMuted(), true);
+        // Connection
+        sectionLabel(g, "CONNECTION", 24, 120, p);
+        button(g, p, 436, 120, 100, 18, "Refresh now", "api:refresh", mx, my, false);
+        g.text(font, "Synced through the hysky.de proxy using Mojang key-pair authentication.",
+                24, 143, p.textMuted(), true);
 
         // Profile
         sectionLabel(g, "SKYBLOCK PROFILE", 24, 168, p);
@@ -609,7 +596,7 @@ public final class TrackerScreen extends Screen {
         toggle(g, p, 288, 181, 122, "Co-op total", config.coopMode, "toggle:coop", mx, my);
         toggle(g, p, 412, 181, 124, "Demo mode", config.demoMode, "toggle:demo", mx, my);
         String modeHint = config.demoMode
-                ? "Demo simulates live data for every collection without using your API key."
+                ? "Demo simulates live data for every collection offline."
                 : (config.coopMode ? "Co-op total sums every profile member's collection."
                 : "Personal mode uses only your own collection totals.");
         g.text(font, HudRenderer.trim(font, modeHint, 248), 288, 202, p.textMuted(), true);
@@ -641,7 +628,7 @@ public final class TrackerScreen extends Screen {
         }
         g.text(font, HudRenderer.trim(font, catalogDetail, 512), 24, 270, detailColor, true);
 
-        String footer = "Config: config/collectionstracker.json  |  Version 0.0.4  |  License CC BY-SA 4.0  |  Data via Hypixel API";
+        String footer = "Config: config/collectionstracker.json  |  Version 0.0.5  |  License CC BY-SA 4.0  |  Data via Hypixel API";
         g.text(font, HudRenderer.trim(font, footer, 512), 24, 297, HudRenderer.withAlpha(p.textMuted(), 0.8), true);
     }
 
@@ -651,12 +638,6 @@ public final class TrackerScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (apiKeyBox != null && apiKeyBox.isFocused()
-                && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)) {
-            applyApiKey();
-            apiKeyBox.setFocused(false);
-            return true;
-        }
         if (super.keyPressed(event)) {
             return true;
         }
@@ -683,20 +664,10 @@ public final class TrackerScreen extends Screen {
         // Clicking an edit box should focus it and let vanilla handle cursor placement.
         if (searchBox != null && tab == 0 && inside(vx, vy, LIST_X, 78, 210, 18)) {
             searchBox.visible = true;
-            apiKeyBox.visible = false;
-            return super.mouseClicked(event, doubleClick);
-        }
-        if (apiKeyBox != null && tab == 2 && inside(vx, vy, 24, 132, 306, 18)) {
-            apiKeyBox.visible = true;
-            searchBox.visible = false;
             return super.mouseClicked(event, doubleClick);
         }
 
-        // Clicked elsewhere: drop focus, and persist a pending API key edit.
-        if (apiKeyBox != null && apiKeyBox.isFocused()) {
-            apiKeyBox.setFocused(false);
-            applyApiKey();
-        }
+        // Clicked elsewhere: drop focus.
         if (searchBox != null && searchBox.isFocused()) {
             searchBox.setFocused(false);
         }
@@ -767,9 +738,6 @@ public final class TrackerScreen extends Screen {
             if (searchBox != null) {
                 searchBox.setFocused(false);
             }
-            if (apiKeyBox != null) {
-                apiKeyBox.setFocused(false);
-            }
             return;
         }
         if (id.startsWith("collection:")) {
@@ -802,7 +770,6 @@ public final class TrackerScreen extends Screen {
             case "toggle:demo" -> client.setDemoMode(!config.demoMode);
             case "profile:prev" -> client.cycleProfile(-1);
             case "profile:next" -> client.cycleProfile(1);
-            case "api:save" -> applyApiKey();
             case "api:refresh" -> client.requestProfilesNow();
             case "catalog:refresh" -> client.refreshCatalogNow();
             case "hud:move" -> {
@@ -858,29 +825,6 @@ public final class TrackerScreen extends Screen {
         int next = Math.floorMod(index + direction, Themes.count());
         config.theme = Themes.byIndex(next).key();
         client.configChanged();
-    }
-
-    private void applyApiKey() {
-        if (apiKeyBox == null) {
-            return;
-        }
-        String value = apiKeyBox.getValue() == null ? "" : apiKeyBox.getValue().trim();
-        if (!value.equals(client.config().apiKey)) {
-            client.setApiKey(value);
-        } else if (!value.isEmpty()) {
-            client.requestProfilesNow();
-        }
-    }
-
-    @Override
-    public void onClose() {
-        if (apiKeyBox != null) {
-            String value = apiKeyBox.getValue() == null ? "" : apiKeyBox.getValue().trim();
-            if (!value.equals(client.config().apiKey)) {
-                client.setApiKey(value);
-            }
-        }
-        super.onClose();
     }
 
     private void movePreviewHud(double vx, double vy) {
@@ -1036,7 +980,7 @@ public final class TrackerScreen extends Screen {
         }
         SkyBlockProfiles profiles = client.profiles();
         if (profiles.isEmpty()) {
-            return config.apiKey.isBlank() ? "No profiles loaded" : "Fetching profiles...";
+            return "No profiles loaded";
         }
         SkyBlockProfiles.Profile selected = profiles.resolve(config.selectedProfileId);
         if (config.selectedProfileId == null || config.selectedProfileId.isBlank()) {
@@ -1058,7 +1002,7 @@ public final class TrackerScreen extends Screen {
             return "Idle";
         }
         return switch (status) {
-            case NEEDS_KEY -> "API key required";
+            case AUTHENTICATING -> "Authenticating with Mojang";
             case WAITING -> "Waiting for SkyBlock";
             case LOADING -> "Fetching profiles...";
             case CONNECTED -> "Connected to Hypixel";
@@ -1073,7 +1017,7 @@ public final class TrackerScreen extends Screen {
         }
         return switch (status) {
             case CONNECTED -> p.positive();
-            case DEMO, NEEDS_KEY -> p.warning();
+            case DEMO, AUTHENTICATING -> p.warning();
             case ERROR -> p.danger();
             case LOADING -> p.accent();
             case WAITING -> p.textMuted();

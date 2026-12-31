@@ -162,12 +162,12 @@ public final class HudRenderer {
         String title;
         String body = client.apiStatus();
         String hint = "Press Backspace to open settings";
-        if (status == Status.NEEDS_KEY) {
-            title = "Set up your tracker";
-            hint = "Press Backspace and add a Hypixel API key";
+        if (status == Status.AUTHENTICATING) {
+            title = "Signing in to Hypixel proxy";
+            hint = "Using your Minecraft account key pair";
         } else if (status == Status.ERROR) {
             title = "Could not sync your profile";
-            hint = "Press Backspace to review your API key";
+            hint = "Press Backspace to review the connection status";
         } else if (status == Status.LOADING) {
             title = "Syncing your profile";
             hint = "This only takes a moment";
@@ -526,7 +526,7 @@ public final class HudRenderer {
         }
         return switch (status) {
             case CONNECTED -> palette.positive();
-            case DEMO, NEEDS_KEY -> palette.warning();
+            case DEMO, AUTHENTICATING -> palette.warning();
             case ERROR -> palette.danger();
             case LOADING -> palette.accent();
             case WAITING -> palette.textMuted();
@@ -540,7 +540,7 @@ public final class HudRenderer {
         return switch (status) {
             case CONNECTED -> "Live";
             case DEMO -> "Demo";
-            case NEEDS_KEY -> "No key";
+            case AUTHENTICATING -> "Signing in";
             case LOADING -> "Syncing";
             case ERROR -> "Error";
             case WAITING -> "Waiting";

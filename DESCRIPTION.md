@@ -12,7 +12,7 @@ Press **Backspace** in-game to open the overlay — browse every SkyBlock collec
 - **Searchable, category-filtered collection list** with a detail card per collection showing tier badge, current amount vs. next target, and a gradient progress bar
 - **Four themes** — Aurora, Ember, Violet, Mint
 - **HUD customisation** — scale, opacity, position (draggable preview), toggle individual widgets, persistent or screen-only mode
-- **Data & API tab** — connection status, API key entry, profile switcher, co-op mode, poll interval and rate window controls
+- **Data & Sync tab** — connection status, Refresh now, profile switcher, co-op mode, poll interval and rate window controls
 
 ### Persistent HUD
 Tracks and displays — all configurable:
@@ -26,20 +26,18 @@ Tracks and displays — all configurable:
 - Active profile name
 
 ### Smart Data
-- Pulls the public Hypixel collection catalog (no key needed) with a bundled snapshot fallback, refreshed every 6 hours
-- Player profile data fetched via the Hypixel API with your own key
+- Pulls the public Hypixel collection catalog with a bundled snapshot fallback, refreshed every 6 hours
+- Player profile data fetched automatically via Mojang key-pair authentication and the hysky.de Hypixel proxy
 - **Co-op mode** — sums collection totals across all profile members
-- **Demo mode** — simulates live progress so you can try the HUD without an API key
+- **Demo mode** — simulates live progress so you can try the HUD offline
 
 ---
 
 ## Setup
 
-1. Add your Hypixel API key — press **Backspace**, go to **Data & API**, paste your key, and hit **Save & Sync**
-2. Pick a collection from the **Collections** tab
-3. The HUD appears automatically — customise it from the **HUD & Layout** tab
-
-> API keys are created at [developer.hypixel.net](https://developer.hypixel.net/). Your key is stored only in your local config and sent only to `api.hypixel.net`.
+1. Launch the game — profile data loads automatically through Mojang key-pair authentication via the hysky.de proxy (tokens stay in memory only)
+2. Press **Backspace** and pick a collection from the **Collections** tab
+3. The HUD appears automatically — customise it from the **HUD & Layout** tab, or enable Demo mode in **Data & Sync** to try it offline
 
 ---
 
@@ -50,7 +48,7 @@ Tracks and displays — all configurable:
 | 26.2 | 0.161.2+26.2 | 26.2-65.1.11 |
 | 26.3 | 0.170.0+26.3 | 26.3-66.1.14 |
 
-Install the jar whose filename matches your Minecraft version (e.g. `collectionstracker-fabric-0.0.4+26.3.jar`).
+Install the jar whose filename matches your Minecraft version (e.g. `collectionstracker-fabric-0.0.5+26.3.jar`).
 
 ---
 

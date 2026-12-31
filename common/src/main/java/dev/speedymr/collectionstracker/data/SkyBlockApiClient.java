@@ -17,9 +17,8 @@ import java.util.concurrent.CompletableFuture;
 /** Small asynchronous client for the public Hypixel API v2 endpoints used by this mod. */
 public final class SkyBlockApiClient {
     public static final String CATALOG_URL = "https://api.hypixel.net/v2/resources/skyblock/collections";
-    public static final String PROFILES_URL = "https://api.hypixel.net/v2/skyblock/profiles?uuid=";
     private static final String PROXY_BASE = "https://hysky.de/api/hypixel/v2/";
-    private static final String USER_AGENT = "CollectionsTracker/0.0.4 (+https://github.com/Speedymr01-org/collections-tracker)";
+    private static final String USER_AGENT = "CollectionsTracker/0.0.5 (+https://github.com/Speedymr01-org/collections-tracker)";
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -58,7 +57,7 @@ public final class SkyBlockApiClient {
         return HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .handle((response, throwable) -> {
                     if (throwable != null) {
-                        return Result.<CollectionCatalog>failure(networkError(throwable, false));
+                        return Result.<CollectionCatalog>failure(networkError(throwable));
                     }
                     try {
                         if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -83,43 +82,31 @@ public final class SkyBlockApiClient {
                 });
     }
 
-    public static CompletableFuture<Result<SkyBlockProfiles>> fetchProfiles(UUID playerId, String apiKey) {
+    public static CompletableFuture<Result<SkyBlockProfiles>> fetchProfiles(UUID playerId) {
         if (playerId == null) {
             return CompletableFuture.completedFuture(Result.failure("Player UUID is not available yet."));
         }
-        final boolean viaProxy;
+        String token = ApiAuthentication.getToken();
+        if (token == null) {
+            return CompletableFuture.completedFuture(Result.failure("Authenticating via Mojang..."));
+        }
         HttpRequest request;
         try {
             String encoded = URLEncoder.encode(playerId.toString().replace("-", ""), StandardCharsets.UTF_8);
-            String token = apiKey != null && !apiKey.isBlank() ? null : ApiAuthentication.getToken();
-            if (token != null) {
-                viaProxy = true;
-                request = HttpRequest.newBuilder(URI.create(PROXY_BASE + "skyblock/profiles?uuid=" + encoded))
-                        .timeout(Duration.ofSeconds(20))
-                        .header("User-Agent", USER_AGENT)
-                        .header("Accept", "application/json")
-                        .header("Hysky-Authorization", "Bearer " + token)
-                        .GET()
-                        .build();
-            } else if (apiKey != null && !apiKey.isBlank()) {
-                viaProxy = false;
-                request = HttpRequest.newBuilder(URI.create(PROFILES_URL + encoded))
-                        .timeout(Duration.ofSeconds(20))
-                        .header("User-Agent", USER_AGENT)
-                        .header("Accept", "application/json")
-                        .header("API-Key", apiKey.trim())
-                        .GET()
-                        .build();
-            } else {
-                return CompletableFuture.completedFuture(Result.failure("Authenticating via Mojang proxy... (or add an API key)"));
-            }
+            request = HttpRequest.newBuilder(URI.create(PROXY_BASE + "skyblock/profiles?uuid=" + encoded))
+                    .timeout(Duration.ofSeconds(20))
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "application/json")
+                    .header("Hysky-Authorization", "Bearer " + token)
+                    .GET()
+                    .build();
         } catch (Exception exception) {
             return CompletableFuture.completedFuture(Result.failure("Could not build profile request: " + exception.getMessage()));
         }
         return HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                 .handle((response, throwable) -> {
                     if (throwable != null) {
-                        return Result.<SkyBlockProfiles>failure(networkError(throwable, viaProxy));
+                        return Result.<SkyBlockProfiles>failure(networkError(throwable));
                     }
                     int status = response.statusCode();
                     String body = response.body() == null ? "" : response.body();
@@ -134,18 +121,13 @@ public final class SkyBlockApiClient {
                     }
                     if (status == 403 || status == 401) {
                         String cause = root == null ? "" : errorCause(root, "");
-                        if (viaProxy) {
-                            ApiAuthentication.invalidate();
-                            return Result.failure(cause.isBlank()
-                                    ? "Proxy session rejected (HTTP " + status + "). Re-authenticating..."
-                                    : cause + " (HTTP " + status + "); re-authenticating...");
-                        }
+                        ApiAuthentication.invalidate();
                         return Result.failure(cause.isBlank()
-                                ? "Hypixel rejected the API key (HTTP " + status + ")."
-                                : cause + " (HTTP " + status + ")");
+                                ? "Proxy session rejected (HTTP " + status + "). Re-authenticating..."
+                                : cause + " (HTTP " + status + "); re-authenticating...");
                     }
                     if (status == 429) {
-                        return Result.failure((viaProxy ? "Proxy" : "Hypixel") + " rate limit reached. Retrying shortly.");
+                        return Result.failure("Proxy rate limit reached. Retrying shortly.");
                     }
                     if (status < 200 || status >= 300) {
                         String cause = root == null ? "" : errorCause(root, "");
@@ -156,7 +138,7 @@ public final class SkyBlockApiClient {
                         return Result.failure("Profile request failed (HTTP " + status + ")" + (cause.isBlank() ? "." : ": " + cause));
                     }
                     if (root == null) {
-                        return Result.failure("Hypixel returned an unexpected non-JSON response.");
+                        return Result.failure("Proxy returned an unexpected non-JSON response.");
                     }
                     try {
                         if (root.has("success") && root.get("success").isJsonPrimitive() && !root.get("success").getAsBoolean()) {
@@ -170,16 +152,15 @@ public final class SkyBlockApiClient {
                 });
     }
 
-    private static String networkError(Throwable throwable, boolean viaProxy) {
+    private static String networkError(Throwable throwable) {
         Throwable cause = throwable;
         while (cause.getCause() != null && cause.getCause() != cause) {
             cause = cause.getCause();
         }
         String name = cause.getClass().getSimpleName();
         String message = cause.getMessage();
-        String destination = viaProxy ? "proxy" : "Hypixel";
         if (name.contains("Timeout")) {
-            return "Request to " + destination + " timed out. Retrying shortly.";
+            return "Request to proxy timed out. Retrying shortly.";
         }
         return "Network error (" + name + ")" + (message == null || message.isBlank() ? "." : ": " + message);
     }
