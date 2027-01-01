@@ -280,6 +280,9 @@ public final class CollectionTrackerClient {
     // Line under "Progress to <name> <tier>: <percent>%" is the progress bar, e.g. "6,016/10k".
     private static final java.util.regex.Pattern PROGRESS_VALUE_PATTERN = java.util.regex.Pattern.compile(
             "^([\\d,]+(?:\\.\\d+)?\\s*[kKmMbB]?)\\s*/\\s*.+$");
+    // Detail screen top item: "Total Collected: 65,408".
+    private static final java.util.regex.Pattern TOTAL_COLLECTED_PATTERN = java.util.regex.Pattern.compile(
+            "(?i)^Total Collected:\\s*(.+)$");
     // Fallback for collection screens that print an explicit total, e.g. "Your Collection: 1,234,567".
     private static final java.util.regex.Pattern GUI_AMOUNT_PATTERN = java.util.regex.Pattern.compile(
             "(?i)^(?:your\\s+)?collection(?:\\s+amount)?\\s*:\\s*([\\d,]+(?:\\.\\d+)?\\s*[kKmMbB]?)$");
@@ -333,6 +336,11 @@ public final class CollectionTrackerClient {
                     }
                     break;
                 }
+                continue;
+            }
+            java.util.regex.Matcher totalMatcher = TOTAL_COLLECTED_PATTERN.matcher(plain);
+            if (totalMatcher.matches()) {
+                amount = LocalCollectionTracker.parseAmount(totalMatcher.group(1));
                 continue;
             }
             java.util.regex.Matcher matcher = GUI_AMOUNT_PATTERN.matcher(plain);

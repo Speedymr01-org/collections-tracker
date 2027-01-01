@@ -146,6 +146,7 @@ public final class LocalCollectionTracker {
 
             // [Sacks] — items deposited to sacks, amounts in hover text.
             if (plain.startsWith("[Sacks]")) {
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][SacksDiag] plain='{}'", plain);
                 handleSackMessage(message, now);
                 return;
             }
@@ -205,17 +206,21 @@ public final class LocalCollectionTracker {
                 continue;
             }
             String plain = ChatFormatting.stripFormatting(hover);
+            CollectionsTracker.LOGGER.info("[CollectionsTracker][SacksDiag] hover='{}'",
+                    plain.replace("\n", "\\n"));
             Matcher matcher = SACK_PATTERN.matcher(plain);
             while (matcher.find()) {
+                Long amount = parseAmount(matcher.group(2));
+                String itemName = matcher.group(3);
+                String id = itemName == null ? null : collectionForName(itemName);
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][SacksDiag] match sign='{}' amount='{}' item='{}' sack='{}' -> id={}",
+                        matcher.group(1), matcher.group(2), itemName, matcher.group(4), id);
                 if (!"+".equals(matcher.group(1))) {
                     continue;
                 }
-                Long amount = parseAmount(matcher.group(2));
-                String itemName = matcher.group(3);
                 if (amount == null || amount <= 0L || itemName == null) {
                     continue;
                 }
-                String id = collectionForName(itemName);
                 if (id != null) {
                     addDelta(id, amount, now);
                 }
