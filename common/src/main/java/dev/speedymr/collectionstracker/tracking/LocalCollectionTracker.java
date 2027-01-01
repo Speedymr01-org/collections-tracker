@@ -201,6 +201,7 @@ public final class LocalCollectionTracker {
         // so collect unique hover texts only — otherwise every item line is counted twice.
         Set<String> hovers = new LinkedHashSet<>();
         collectHoverTexts(message, 0, hovers);
+        Map<String, Long> gains = new LinkedHashMap<>();
         for (String hover : hovers) {
             if (hover == null || hover.isBlank()) {
                 continue;
@@ -217,9 +218,15 @@ public final class LocalCollectionTracker {
                 }
                 String id = collectionForName(itemName);
                 if (id != null) {
-                    addDelta(id, amount, now);
+                    gains.merge(id, amount, Long::sum);
                 }
             }
+        }
+        for (Map.Entry<String, Long> gain : gains.entrySet()) {
+            addDelta(gain.getKey(), gain.getValue(), now);
+        }
+        if (!gains.isEmpty()) {
+            CollectionsTracker.LOGGER.info("[CollectionsTracker][SacksTrack] {} -> {}", message.getString(), gains);
         }
     }
 
