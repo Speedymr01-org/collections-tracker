@@ -11,10 +11,17 @@ import dev.speedymr.collectionstracker.data.SkyBlockProfiles;
 import dev.speedymr.collectionstracker.logic.TrackerEngine;
 import dev.speedymr.collectionstracker.tracking.LocalCollectionTracker;
 import dev.speedymr.collectionstracker.ui.TrackerScreen;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 
@@ -88,6 +95,11 @@ public final class CollectionTrackerClient {
     private long nextCatalogPollAt;
 
     private long demoLastTickAt;
+
+    // GUI diagnostics (dump full screen/menu contents when they change)
+    private Screen lastGuiScreen;
+    private String lastGuiSignature = "";
+    private long lastGuiScanAt = 0L;
 
     private CollectionTrackerClient() {
     }
@@ -251,13 +263,15 @@ public final class CollectionTrackerClient {
      * displayed item's lore contains a line like "Your Collection: 1,234,567".</p>
      */
     public void onScreenOpen(net.minecraft.client.gui.screens.Screen screen) {
+        String title = net.minecraft.ChatFormatting.stripFormatting(screen.getTitle() == null ? "" : screen.getTitle().getString()).trim();
+        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] onScreenOpen class={} title='{}'",
+                screen.getClass().getName(), title);
         if (config.demoMode || !config.liveTracking) {
             return;
         }
         if (!(screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> cs)) {
             return;
         }
-        String title = net.minecraft.ChatFormatting.stripFormatting(screen.getTitle().getString()).trim();
         // Only parse screens that look like a Hypixel collection GUI.
         // The index screen title is "Collections"; detail screens are e.g. "Wheat Collection".
         if (!title.toLowerCase(java.util.Locale.ROOT).contains("collection")) {
@@ -284,37 +298,178 @@ public final class CollectionTrackerClient {
     private static final java.util.regex.Pattern GUI_AMOUNT_PATTERN = java.util.regex.Pattern.compile(
             "(?i)(?:your\\s+)?collection(?:\\s+amount)?\\s*:\\s*([\\d,]+)");
 
-    private void parseCollectionSlot(net.minecraft.world.item.ItemStack stack) {
+    private void parseCollectionSlot(ItemStack stack) {
         // Item name is the collection name (e.g. "Wheat").
-        String itemName = net.minecraft.ChatFormatting.stripFormatting(stack.getHoverName().getString()).trim();
+        String itemName = ChatFormatting.stripFormatting(stack.getHoverName().getString()).trim();
         if (itemName.isEmpty()) {
             return;
         }
+        String exactId = catalog.findByName(itemName);
+        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiScan] item='{}' catalogId='{}'", itemName, exactId);
         // Look for "Your Collection: 1,234,567" (or variants) in the lore.
-        net.minecraft.world.item.component.ItemLore lore =
-                stack.get(net.minecraft.core.component.DataComponents.LORE);
+        ItemLore lore = stack.get(DataComponents.LORE);
         if (lore == null || lore.lines().isEmpty()) {
+            CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiScan] item='{}' has no lore", itemName);
             return;
         }
-        for (net.minecraft.network.chat.Component line : lore.lines()) {
-            String plain = net.minecraft.ChatFormatting.stripFormatting(line.getString()).trim();
+        for (Component line : lore.lines()) {
+            String plain = ChatFormatting.stripFormatting(line.getString()).trim();
             java.util.regex.Matcher m = GUI_AMOUNT_PATTERN.matcher(plain);
             if (!m.find()) {
                 continue;
             }
-            Long amount = dev.speedymr.collectionstracker.tracking.LocalCollectionTracker.parseAmount(
-                    m.group(1));
+            Long amount = LocalCollectionTracker.parseAmount(m.group(1));
             if (amount == null || amount < 0L) {
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiScan] item='{}' lore='{}' bad amount '{}'",
+                        itemName, plain, m.group(1));
                 continue;
             }
             // Map item name to collection ID.
             String collectionId = catalog.findByName(itemName);
             if (collectionId == null) {
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiScan] item='{}' amount={} but no catalog match",
+                        itemName, amount);
                 continue;
             }
             long apiBase = activeCollections.getOrDefault(collectionId, 0L);
             localTracker.syncFromGui(collectionId, amount, apiBase);
-            CollectionsTracker.LOGGER.debug("GUI sync: {} = {} (api base {})", collectionId, amount, apiBase);
+            CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiScan] SYNC {} = {} (api base {})",
+                    collectionId, amount, apiBase);
+        }
+    }
+
+    /** Diagnostic + sync pass over the open screen; logs full GUI contents when they change. */
+    private void scanOpenGui(Minecraft minecraft) {
+        Screen screen = McCompat.screen(minecraft);
+        if (screen != lastGuiScreen) {
+            lastGuiScreen = screen;
+            lastGuiSignature = "";
+            lastGuiScanAt = 0L;
+            if (screen == null) {
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] Screen closed");
+            }
+        }
+        if (screen == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastGuiScanAt < 100L) {
+            return;
+        }
+        lastGuiScanAt = now;
+        if (!(screen instanceof AbstractContainerScreen<?> cs)) {
+            if (!"noncontainer".equals(lastGuiSignature)) {
+                lastGuiSignature = "noncontainer";
+                String title = ChatFormatting.stripFormatting(screen.getTitle() == null ? "" : screen.getTitle().getString());
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] screenClass={} title='{}' (not a container screen)",
+                        screen.getClass().getName(), title);
+            }
+            return;
+        }
+        try {
+            String signature = guiSignature(cs);
+            if (!signature.equals(lastGuiSignature)) {
+                lastGuiSignature = signature;
+                dumpContainerScreen(cs);
+                maybeScanCollectionScreen(cs);
+            }
+        } catch (Exception ex) {
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker][GuiDump] Failed to inspect container screen: {}", ex.toString());
+        }
+    }
+
+    private static String guiSignature(AbstractContainerScreen<?> cs) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append(cs.getClass().getName()).append('|').append(cs.getTitle().getString());
+        for (Slot slot : cs.getMenu().slots) {
+            ItemStack stack = slot.getItem();
+            if (stack.isEmpty()) {
+                sb.append("|e");
+            } else {
+                sb.append('|').append(stack.getItem()).append('x').append(stack.getCount())
+                        .append('~').append(stack.getHoverName().getString())
+                        .append('~').append(stack.getComponents());
+            }
+        }
+        return sb.toString();
+    }
+
+    private void dumpContainerScreen(AbstractContainerScreen<?> cs) {
+        String rawTitle = cs.getTitle() == null ? "" : cs.getTitle().getString();
+        String title = ChatFormatting.stripFormatting(rawTitle).trim();
+        var menu = cs.getMenu();
+        List<Slot> slots = menu.slots;
+        int nonEmpty = 0;
+        for (Slot slot : slots) {
+            if (!slot.getItem().isEmpty()) {
+                nonEmpty++;
+            }
+        }
+        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] === BEGIN GUI DUMP ===");
+        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] screenClass={} titleRaw='{}' title='{}' width={} height={}",
+                cs.getClass().getName(), rawTitle, title, cs.width, cs.height);
+        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] menuClass={} menuType={} containerId={} slotCount={} nonEmpty={}",
+                menu.getClass().getName(), safeString(menu.getType()), menu.containerId, slots.size(), nonEmpty);
+        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] liveTracking={} demoMode={} onSkyBlock={} catalogEmpty={} selected='{}'",
+                config.liveTracking, config.demoMode, onSkyBlock, catalog.isEmpty(), selectedCollectionId());
+        for (int i = 0; i < slots.size(); i++) {
+            Slot slot = slots.get(i);
+            ItemStack stack = slot.getItem();
+            if (stack.isEmpty()) {
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] empty", i);
+                continue;
+            }
+            String hoverRaw = stack.getHoverName().getString();
+            String hover = ChatFormatting.stripFormatting(hoverRaw).trim();
+            CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] item={} descId={} count={} hoverRaw='{}' hover='{}' catalogId='{}'",
+                    i, safeString(stack.getItem()), stack.getItem().getDescriptionId(), stack.getCount(),
+                    hoverRaw, hover, safeString(catalog.findByName(hover)));
+            ItemLore lore = stack.get(DataComponents.LORE);
+            if (lore == null || lore.lines().isEmpty()) {
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] lore=<none>", i);
+            } else {
+                List<Component> lines = lore.lines();
+                CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] loreLineCount={}", i, lines.size());
+                for (int j = 0; j < lines.size(); j++) {
+                    String rawLine = lines.get(j).getString();
+                    String plainLine = ChatFormatting.stripFormatting(rawLine).trim();
+                    java.util.regex.Matcher matcher = GUI_AMOUNT_PATTERN.matcher(plainLine);
+                    String matchInfo = matcher.find() ? ("MATCH amount=" + matcher.group(1)) : "no-match";
+                    CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}].lore[{}] raw='{}' plain='{}' amountPattern={}",
+                            i, j, rawLine, plainLine, matchInfo);
+                }
+            }
+            CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] components={}", i, safeString(stack.getComponents()));
+            CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] stack={}", i, safeString(stack));
+        }
+        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] === END GUI DUMP ===");
+    }
+
+    private void maybeScanCollectionScreen(AbstractContainerScreen<?> cs) {
+        String title = ChatFormatting.stripFormatting(cs.getTitle() == null ? "" : cs.getTitle().getString()).trim();
+        boolean isCollection = title.toLowerCase(Locale.ROOT).contains("collection");
+        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiScan] title='{}' collectionScreen={} liveTracking={} demoMode={}",
+                title, isCollection, config.liveTracking, config.demoMode);
+        if (config.demoMode || !config.liveTracking || !isCollection) {
+            return;
+        }
+        try {
+            for (Slot slot : cs.getMenu().slots) {
+                ItemStack stack = slot.getItem();
+                if (!stack.isEmpty()) {
+                    parseCollectionSlot(stack);
+                }
+            }
+        } catch (Exception ex) {
+            CollectionsTracker.LOGGER.warn("[CollectionsTracker][GuiScan] Collection GUI scan failed: {}", ex.toString());
+        }
+    }
+
+    private static String safeString(Object value) {
+        try {
+            return String.valueOf(value);
+        } catch (Exception exception) {
+            return "<error: " + exception + ">";
         }
     }
 
@@ -326,6 +481,7 @@ public final class CollectionTrackerClient {
     public void tick(Minecraft minecraft) {
         ensureInitialized(minecraft);
         processPending();
+        scanOpenGui(minecraft);
         long now = System.currentTimeMillis();
 
         if (McCompat.screen(minecraft) == null && OPEN_KEY.consumeClick()) {
