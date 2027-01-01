@@ -200,8 +200,9 @@ jobs:
           FORGE_26_3: ${{ steps.jars.outputs.forge_26_3 }}
         run: |
           set -euo pipefail
+          FABRIC_API_DEP='[{"project_id":"P7dR8mSH","dependency_type":"required"}]'
           upload() {
-            local file="$1" label="$2" suffix="$3" game_version="$4" loader="$5"
+            local file="$1" label="$2" suffix="$3" game_version="$4" loader="$5" dependencies="$6"
             if [ -z "${file}" ] || [ ! -f "${file}" ]; then
               echo "Skipping ${label}: jar not found"
               return 0
@@ -214,8 +215,9 @@ jobs:
               --arg loader "${loader}" \
               --arg project_id "${MODRINTH_PROJECT_ID}" \
               --arg version_type "${RELEASE_TYPE}" \
-              '{name: $name, version_number: $version_number, changelog: "", dependencies: [], game_versions: [$game_version], version_type: $version_type, loaders: [$loader], featured: false, project_id: $project_id, environment: "client_only", file_parts: ["file"], primary_file: "file"}')
-            echo "Uploading ${label} as ${REF_NAME}-${suffix} (${RELEASE_TYPE}, environment=client_only)"
+              --argjson dependencies "${dependencies}" \
+              '{name: $name, version_number: $version_number, changelog: "", dependencies: $dependencies, game_versions: [$game_version], version_type: $version_type, loaders: [$loader], featured: false, project_id: $project_id, environment: "client_only", file_parts: ["file"], primary_file: "file"}')
+            echo "Uploading ${label} as ${REF_NAME}-${suffix} (${RELEASE_TYPE}, environment=client_only, dependencies=${dependencies})"
             curl --fail-with-body -sS -X POST "https://api.modrinth.com/v2/version" \
               -H "Authorization: Bearer ${MODRINTH_TOKEN}" \
               -H "User-Agent: Speedymr01/collections-tracker/${REF_NAME} (https://github.com/Speedymr01-org/collections-tracker)" \
@@ -223,10 +225,10 @@ jobs:
               -F "file=@${file}"
             echo
           }
-          upload "${FABRIC_26_2}" "Fabric 26.2" "fabric-26.2" "26.2" "fabric"
-          upload "${FABRIC_26_3}" "Fabric 26.3" "fabric-26.3" "26.3" "fabric"
-          upload "${FORGE_26_2}" "Forge 26.2" "forge-26.2" "26.2" "forge"
-          upload "${FORGE_26_3}" "Forge 26.3" "forge-26.3" "26.3" "forge"
+          upload "${FABRIC_26_2}" "Fabric 26.2" "fabric-26.2" "26.2" "fabric" "${FABRIC_API_DEP}"
+          upload "${FABRIC_26_3}" "Fabric 26.3" "fabric-26.3" "26.3" "fabric" "${FABRIC_API_DEP}"
+          upload "${FORGE_26_2}" "Forge 26.2" "forge-26.2" "26.2" "forge" "[]"
+          upload "${FORGE_26_3}" "Forge 26.3" "forge-26.3" "26.3" "forge" "[]"
 
   # ── GitHub Release ─────────────────────────────────────────────────────────
   github-release:
