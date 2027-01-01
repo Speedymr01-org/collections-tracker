@@ -390,11 +390,6 @@ public final class CollectionTrackerClient {
                 return;
             }
             lastGuiSignature = signature;
-            // Temporary diagnostic dump for singular detail screens (e.g. "Wheat Collection");
-            // category screens ("Farming Collections") use the compact sync logging below.
-            if (!titleLower.endsWith("collections")) {
-                dumpDetailScreen(cs, title);
-            }
             List<Slot> slots = cs.getMenu().slots;
             int limit = Math.min(slots.size(), 54);
             int synced = 0;
@@ -434,45 +429,6 @@ public final class CollectionTrackerClient {
             }
         }
         return sb.toString();
-    }
-
-    /** Temporary full dump for collection detail screens so their lore format can be inspected. */
-    private void dumpDetailScreen(AbstractContainerScreen<?> cs, String title) {
-        List<Slot> slots = cs.getMenu().slots;
-        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] === BEGIN DETAIL GUI DUMP ===");
-        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] screenClass={} title='{}' slotCount={}",
-                cs.getClass().getName(), title, slots.size());
-        int limit = Math.min(slots.size(), 54);
-        for (int i = 0; i < limit; i++) {
-            ItemStack stack = slots.get(i).getItem();
-            if (stack.isEmpty()) {
-                continue;
-            }
-            String hoverRaw = stack.getHoverName().getString();
-            String hover = ChatFormatting.stripFormatting(hoverRaw).trim();
-            CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] item={} count={} hoverRaw='{}' hover='{}'",
-                    i, safeString(stack.getItem()), stack.getCount(), hoverRaw, hover);
-            ItemLore lore = stack.get(DataComponents.LORE);
-            if (lore == null || lore.lines().isEmpty()) {
-                CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] lore=<none>", i);
-            } else {
-                List<Component> lines = lore.lines();
-                for (int j = 0; j < lines.size(); j++) {
-                    CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}].lore[{}] raw='{}' plain='{}'",
-                            i, j, lines.get(j).getString(), ChatFormatting.stripFormatting(lines.get(j).getString()).trim());
-                }
-            }
-            CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] slot[{}] components={}", i, safeString(stack.getComponents()));
-        }
-        CollectionsTracker.LOGGER.info("[CollectionsTracker][GuiDump] === END DETAIL GUI DUMP ===");
-    }
-
-    private static String safeString(Object value) {
-        try {
-            return String.valueOf(value);
-        } catch (Exception exception) {
-            return "<error: " + exception + ">";
-        }
     }
 
     public void resetLocalTracking() {

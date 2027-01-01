@@ -8,11 +8,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -146,7 +145,6 @@ public final class LocalCollectionTracker {
 
             // [Sacks] — items deposited to sacks, amounts in hover text.
             if (plain.startsWith("[Sacks]")) {
-                CollectionsTracker.LOGGER.info("[CollectionsTracker][SacksDiag] plain='{}'", plain);
                 handleSackMessage(message, now);
                 return;
             }
@@ -199,28 +197,25 @@ public final class LocalCollectionTracker {
     }
 
     private void handleSackMessage(Component message, long now) {
-        List<String> hovers = new ArrayList<>();
+        // The same hover text is attached to several nodes of the message (root + siblings),
+        // so collect unique hover texts only — otherwise every item line is counted twice.
+        Set<String> hovers = new LinkedHashSet<>();
         collectHoverTexts(message, 0, hovers);
         for (String hover : hovers) {
             if (hover == null || hover.isBlank()) {
                 continue;
             }
-            String plain = ChatFormatting.stripFormatting(hover);
-            CollectionsTracker.LOGGER.info("[CollectionsTracker][SacksDiag] hover='{}'",
-                    plain.replace("\n", "\\n"));
-            Matcher matcher = SACK_PATTERN.matcher(plain);
+            Matcher matcher = SACK_PATTERN.matcher(hover);
             while (matcher.find()) {
-                Long amount = parseAmount(matcher.group(2));
-                String itemName = matcher.group(3);
-                String id = itemName == null ? null : collectionForName(itemName);
-                CollectionsTracker.LOGGER.info("[CollectionsTracker][SacksDiag] match sign='{}' amount='{}' item='{}' sack='{}' -> id={}",
-                        matcher.group(1), matcher.group(2), itemName, matcher.group(4), id);
                 if (!"+".equals(matcher.group(1))) {
                     continue;
                 }
+                Long amount = parseAmount(matcher.group(2));
+                String itemName = matcher.group(3);
                 if (amount == null || amount <= 0L || itemName == null) {
                     continue;
                 }
+                String id = collectionForName(itemName);
                 if (id != null) {
                     addDelta(id, amount, now);
                 }
@@ -228,7 +223,7 @@ public final class LocalCollectionTracker {
         }
     }
 
-    private static void collectHoverTexts(Component component, int depth, List<String> out) {
+    private static void collectHoverTexts(Component component, int depth, Set<String> out) {
         if (component == null || depth > 12) {
             return;
         }
@@ -237,7 +232,10 @@ public final class LocalCollectionTracker {
             HoverEvent hover = style.getHoverEvent();
             if (hover != null && hover.action() == HoverEvent.Action.SHOW_TEXT
                     && hover instanceof HoverEvent.ShowText showText) {
-                out.add(showText.value().getString());
+                String plain = ChatFormatting.stripFormatting(showText.value().getString());
+                if (!plain.isBlank()) {
+                    out.add(plain);
+                }
             }
         }
         for (Component sibling : component.getSiblings()) {
