@@ -218,7 +218,7 @@ public final class TrackerScreen extends Screen {
     private void drawFooter(GuiGraphicsExtractor g, Palette p) {
         g.fill(14, FOOTER_Y, VW - 14, FOOTER_Y + 1, HudRenderer.withAlpha(p.border(), 0.85));
         Text.draw(g, font, "Backspace / Esc closes - changes save automatically", 14, FOOTER_Y + 6, p.textMuted(), true);
-        String right = "v0.0.7 - CC BY-SA 4.0";
+        String right = "v0.1.0 - CC BY-SA 4.0";
         Text.draw(g, font, right, VW - 14 - Text.width(font, right), FOOTER_Y + 6, p.textMuted(), true);
     }
 
@@ -610,7 +610,7 @@ public final class TrackerScreen extends Screen {
         }
         Text.draw(g, font, HudRenderer.trim(font, catalogDetail, 512), 24, 270, detailColor, true);
 
-        String footer = "Config: config/collectionstracker.json  |  Version 0.0.7  |  License CC BY-SA 4.0  |  Data via Hypixel API";
+        String footer = "Config: config/collectionstracker.json  |  Version 0.1.0  |  License CC BY-SA 4.0  |  Data via Hypixel API";
         Text.draw(g, font, HudRenderer.trim(font, footer, 512), 24, 297, HudRenderer.withAlpha(p.textMuted(), 0.8), true);
     }
 

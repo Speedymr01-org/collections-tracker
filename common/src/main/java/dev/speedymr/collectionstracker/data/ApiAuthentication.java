@@ -46,7 +46,7 @@ public final class ApiAuthentication {
      */
     private static final String MOD_ID = "skyblocker";
     /** Reported to the auth endpoint; keep in sync with {@code mod_version} in gradle.properties. */
-    private static final String MOD_VERSION = "0.0.7";
+    private static final String MOD_VERSION = "0.1.0";
     private static final long RETRY_DELAY_MS = 60L * 1000L;
     private static final long MIN_REAUTH_INTERVAL_MS = 30_000L;
 

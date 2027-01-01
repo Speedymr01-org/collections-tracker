@@ -50,7 +50,7 @@ Tracks and displays — all configurable:
 | 26.2 | 0.161.2+26.2 | 26.2-65.1.11 |
 | 26.3 | 0.170.0+26.3 | 26.3-66.1.14 |
 
-Install the jar whose filename matches your Minecraft version (e.g. `collectionstracker-fabric-0.0.7+26.3.jar`).
+Install the jar whose filename matches your Minecraft version (e.g. `collectionstracker-fabric-0.1.0+26.3.jar`).
 
 ---
 
