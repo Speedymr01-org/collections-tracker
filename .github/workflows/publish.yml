@@ -185,69 +185,48 @@ jobs:
             echo "release_type=alpha" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload Fabric 26.2 to Modrinth
-        if: steps.jars.outputs.fabric_26_2 != ''
-        uses: RubixDev/modrinth-upload@v1
-        with:
-          token: ${{ secrets.MODRINTH_TOKEN }}
-          file_path: ${{ steps.jars.outputs.fabric_26_2 }}
-          name: ${{ github.ref_name }} (Fabric 26.2)
-          version: ${{ github.ref_name }}-fabric-26.2
-          changelog: ""
-          relations: ""
-          game_versions: "26.2"
-          release_type: ${{ steps.channel.outputs.release_type }}
-          featured: false
-          loaders: fabric
-          project_id: ${{ secrets.MODRINTH_PROJECT_ID }}
-
-      - name: Upload Fabric 26.3 to Modrinth
-        if: steps.jars.outputs.fabric_26_3 != ''
-        uses: RubixDev/modrinth-upload@v1
-        with:
-          token: ${{ secrets.MODRINTH_TOKEN }}
-          file_path: ${{ steps.jars.outputs.fabric_26_3 }}
-          name: ${{ github.ref_name }} (Fabric 26.3)
-          version: ${{ github.ref_name }}-fabric-26.3
-          changelog: ""
-          relations: ""
-          game_versions: "26.3"
-          release_type: ${{ steps.channel.outputs.release_type }}
-          featured: false
-          loaders: fabric
-          project_id: ${{ secrets.MODRINTH_PROJECT_ID }}
-
-      - name: Upload Forge 26.2 to Modrinth
-        if: steps.jars.outputs.forge_26_2 != ''
-        uses: RubixDev/modrinth-upload@v1
-        with:
-          token: ${{ secrets.MODRINTH_TOKEN }}
-          file_path: ${{ steps.jars.outputs.forge_26_2 }}
-          name: ${{ github.ref_name }} (Forge 26.2)
-          version: ${{ github.ref_name }}-forge-26.2
-          changelog: ""
-          relations: ""
-          game_versions: "26.2"
-          release_type: ${{ steps.channel.outputs.release_type }}
-          featured: false
-          loaders: forge
-          project_id: ${{ secrets.MODRINTH_PROJECT_ID }}
-
-      - name: Upload Forge 26.3 to Modrinth
-        if: steps.jars.outputs.forge_26_3 != ''
-        uses: RubixDev/modrinth-upload@v1
-        with:
-          token: ${{ secrets.MODRINTH_TOKEN }}
-          file_path: ${{ steps.jars.outputs.forge_26_3 }}
-          name: ${{ github.ref_name }} (Forge 26.3)
-          version: ${{ github.ref_name }}-forge-26.3
-          changelog: ""
-          relations: ""
-          game_versions: "26.3"
-          release_type: ${{ steps.channel.outputs.release_type }}
-          featured: false
-          loaders: forge
-          project_id: ${{ secrets.MODRINTH_PROJECT_ID }}
+      # Modrinth API v2 create-version call via curl so we can set `environment`.
+      # The mod is client-side only and works on vanilla servers.
+      - name: Upload JARs to Modrinth
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_PROJECT_ID: ${{ secrets.MODRINTH_PROJECT_ID }}
+          RELEASE_TYPE: ${{ steps.channel.outputs.release_type }}
+          REF_NAME: ${{ github.ref_name }}
+          FABRIC_26_2: ${{ steps.jars.outputs.fabric_26_2 }}
+          FABRIC_26_3: ${{ steps.jars.outputs.fabric_26_3 }}
+          FORGE_26_2: ${{ steps.jars.outputs.forge_26_2 }}
+          FORGE_26_3: ${{ steps.jars.outputs.forge_26_3 }}
+        run: |
+          set -euo pipefail
+          upload() {
+            local file="$1" label="$2" suffix="$3" game_version="$4" loader="$5"
+            if [ -z "${file}" ] || [ ! -f "${file}" ]; then
+              echo "Skipping ${label}: jar not found"
+              return 0
+            fi
+            local data
+            data=$(jq -n \
+              --arg name "${REF_NAME} (${label})" \
+              --arg version_number "${REF_NAME}-${suffix}" \
+              --arg game_version "${game_version}" \
+              --arg loader "${loader}" \
+              --arg project_id "${MODRINTH_PROJECT_ID}" \
+              --arg version_type "${RELEASE_TYPE}" \
+              '{name: $name, version_number: $version_number, changelog: "", dependencies: [], game_versions: [$game_version], version_type: $version_type, loaders: [$loader], featured: false, project_id: $project_id, environment: "client_only", file_parts: ["file"], primary_file: "file"}')
+            echo "Uploading ${label} as ${REF_NAME}-${suffix} (${RELEASE_TYPE}, environment=client_only)"
+            curl --fail-with-body -sS -X POST "https://api.modrinth.com/v2/version" \
+              -H "Authorization: Bearer ${MODRINTH_TOKEN}" \
+              -H "User-Agent: Speedymr01/collections-tracker/${REF_NAME} (https://github.com/Speedymr01-org/collections-tracker)" \
+              -F "data=${data};type=application/json" \
+              -F "file=@${file}"
+            echo
+          }
+          upload "${FABRIC_26_2}" "Fabric 26.2" "fabric-26.2" "26.2" "fabric"
+          upload "${FABRIC_26_3}" "Fabric 26.3" "fabric-26.3" "26.3" "fabric"
+          upload "${FORGE_26_2}" "Forge 26.2" "forge-26.2" "26.2" "forge"
+          upload "${FORGE_26_3}" "Forge 26.3" "forge-26.3" "26.3" "forge"
 
   # ── GitHub Release ─────────────────────────────────────────────────────────
   github-release:
